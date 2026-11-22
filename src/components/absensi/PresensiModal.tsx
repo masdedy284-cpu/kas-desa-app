@@ -4,19 +4,13 @@ import React, { useState } from "react";
 import { Modal } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Badge } from "@/components/ui/badge";
 import { KegiatanDesa, StatusKehadiran } from "@/lib/types";
 import { useStore } from "@/lib/store";
 import { formatDateIndo } from "@/lib/utils";
 import {
-  CheckCircle2,
   CalendarCheck,
-  Users,
-  Clock,
-  Printer,
   FileSpreadsheet,
   Check,
-  AlertCircle,
 } from "lucide-react";
 
 interface PresensiModalProps {
@@ -30,7 +24,7 @@ export function PresensiModal({
   onClose,
   kegiatan,
 }: PresensiModalProps) {
-  const { wargaList, absensiList, updateAbsensi, batchSetAbsensi } = useStore();
+  const { wargaList, absensiList, updateAbsensi, batchSetAbsensi, settings } = useStore();
   const [selectedBlok, setSelectedBlok] = useState<string>("ALL");
   const [search, setSearch] = useState<string>("");
 
@@ -148,7 +142,7 @@ export function PresensiModal({
 
         {/* Action & Filter Bar */}
         <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
-          <div className="flex items-center gap-2 flex-1 max-w-xs">
+          <div className="flex items-center gap-2 flex-1 max-w-sm">
             <Input
               type="text"
               placeholder="Cari nama warga..."
@@ -156,6 +150,18 @@ export function PresensiModal({
               onChange={(e) => setSearch(e.target.value)}
               className="h-8 text-xs"
             />
+            <select
+              value={selectedBlok}
+              onChange={(e) => setSelectedBlok(e.target.value)}
+              className="h-8 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 text-slate-700 dark:text-slate-300"
+            >
+              <option value="ALL">Semua Blok</option>
+              {settings.blok_list.map((b) => (
+                <option key={b} value={b}>
+                  {b}
+                </option>
+              ))}
+            </select>
           </div>
 
           <div className="flex items-center gap-2">

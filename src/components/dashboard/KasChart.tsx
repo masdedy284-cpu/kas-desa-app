@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useSyncExternalStore } from "react";
 import { useStore } from "@/lib/store";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/card";
 import { formatRupiah, getShortMonthName } from "@/lib/utils";
@@ -20,11 +20,11 @@ import {
 
 export function KasChart() {
   const { transaksiList, settings } = useStore();
-  const [mounted, setMounted] = useState(false);
-
-  useEffect(() => {
-    setMounted(true);
-  }, []);
+  const mounted = useSyncExternalStore(
+    () => () => {},
+    () => true,
+    () => false
+  );
 
   // Compute monthly totals for the active year (2026)
   const monthlyData = Array.from({ length: 12 }, (_, i) => {
@@ -118,7 +118,7 @@ export function KasChart() {
                   }}
                 />
                 <Tooltip
-                  formatter={(value: any) => [formatRupiah(Number(value) || 0), ""]}
+                  formatter={(value: unknown) => [formatRupiah(Number(value) || 0), ""]}
                   contentStyle={{
                     backgroundColor: "rgba(15, 23, 42, 0.95)",
                     borderColor: "#334155",
@@ -168,7 +168,7 @@ export function KasChart() {
                     ))}
                   </Pie>
                   <Tooltip
-                    formatter={(val: any) => [formatRupiah(Number(val) || 0), ""]}
+                    formatter={(val: unknown) => [formatRupiah(Number(val) || 0), ""]}
                     contentStyle={{
                       backgroundColor: "rgba(15, 23, 42, 0.95)",
                       borderColor: "#334155",

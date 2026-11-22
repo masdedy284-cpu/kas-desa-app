@@ -77,7 +77,7 @@ const STORAGE_KEYS = {
 };
 
 export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [isClient, setIsClient] = useState(false);
+  const isLoadedRef = useRef(false);
   const [settings, setSettings] = useState<DesaSettings>(initialSettings);
   const [wargaList, setWargaList] = useState<Warga[]>(initialWarga);
   const [iuranList, setIuranList] = useState<IuranBulanan[]>(initialIuran);
@@ -89,7 +89,102 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const isSeedingRef = useRef(false);
 
-  // 1. Fetch data from Supabase
+  // 1. Seed default data into Supabase if freshly created
+  const seedInitialDataToSupabase = useCallback(async () => {
+    if (!isSupabaseConfigured || !supabase) return;
+    try {
+      await supabase.from("pengaturan_desa").upsert({
+        id: 1,
+        nama_desa: initialSettings.nama_desa,
+        dusun: initialSettings.dusun,
+        rw: initialSettings.rw || "RW 01",
+        kecamatan: initialSettings.kecamatan,
+        kabupaten: initialSettings.kabupaten,
+        provinsi: initialSettings.provinsi,
+        kepala_desa: initialSettings.kepala_desa,
+        bendahara: initialSettings.bendahara,
+        sekretaris: initialSettings.sekretaris,
+        nominal_iuran_bulanan: initialSettings.nominal_iuran_bulanan,
+        tahun_aktif: initialSettings.tahun_aktif,
+      });
+
+      await supabase.from("warga").upsert(
+        initialWarga.map((w) => ({
+          id: w.id,
+          nik: w.nik,
+          nama: w.nama,
+          blok: w.blok,
+          rt: w.rt || w.blok,
+          rw: w.rw || "RW 01",
+          no_hp: w.no_hp,
+          alamat: w.alamat,
+          status_kk: w.status_kk,
+          status_iuran: w.status_iuran,
+          pekerjaan: w.pekerjaan,
+        }))
+      );
+
+      await supabase.from("iuran_bulanan").upsert(
+        initialIuran.map((i) => ({
+          id: i.id,
+          warga_id: i.warga_id,
+          tahun: i.tahun,
+          bulan: i.bulan,
+          nominal: i.nominal,
+          status: i.status,
+          tanggal_bayar: i.tanggal_bayar,
+          metode_bayar: i.metode_bayar,
+          catatan: i.catatan,
+          dicatat_oleh: i.dicatat_oleh,
+          kwitansi_no: i.kwitansi_no,
+        }))
+      );
+
+      await supabase.from("transaksi_kas").upsert(
+        initialTransaksi.map((t) => ({
+          id: t.id,
+          tanggal: t.tanggal,
+          tipe: t.tipe,
+          kategori: t.kategori,
+          nominal: t.nominal,
+          uraian: t.uraian,
+          penanggung_jawab: t.penanggung_jawab,
+          saldo_setelah: t.saldo_setelah,
+        }))
+      );
+
+      await supabase.from("kegiatan_desa").upsert(
+        initialKegiatan.map((k) => ({
+          id: k.id,
+          nama_kegiatan: k.nama_kegiatan,
+          tanggal: k.tanggal,
+          waktu: k.waktu,
+          lokasi: k.lokasi,
+          kategori: k.kategori,
+          deskripsi: k.deskripsi,
+          penanggung_jawab: k.penanggung_jawab,
+          status_kegiatan: k.status_kegiatan,
+        }))
+      );
+
+      await supabase.from("absensi_kegiatan").upsert(
+        initialAbsensi.map((a) => ({
+          id: a.id,
+          kegiatan_id: a.kegiatan_id,
+          warga_id: a.warga_id,
+          status: a.status,
+          waktu_absen: a.waktu_absen,
+          keterangan: a.keterangan,
+        }))
+      );
+
+      setIsSupabaseOnline(true);
+    } catch (e) {
+      console.error("Gagal melakukan seeding data ke Supabase:", e);
+    }
+  }, []);
+
+  // 2. Fetch data from Supabase
   const loadFromSupabase = useCallback(async () => {
     if (!isSupabaseConfigured || !supabase) return false;
 
@@ -233,106 +328,11 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       setIsSupabaseOnline(false);
       return false;
     }
-  }, []);
-
-  // Seed default data into Supabase if freshly created
-  const seedInitialDataToSupabase = async () => {
-    if (!isSupabaseConfigured || !supabase) return;
-    try {
-      await supabase.from("pengaturan_desa").upsert({
-        id: 1,
-        nama_desa: initialSettings.nama_desa,
-        dusun: initialSettings.dusun,
-        rw: initialSettings.rw || "RW 01",
-        kecamatan: initialSettings.kecamatan,
-        kabupaten: initialSettings.kabupaten,
-        provinsi: initialSettings.provinsi,
-        kepala_desa: initialSettings.kepala_desa,
-        bendahara: initialSettings.bendahara,
-        sekretaris: initialSettings.sekretaris,
-        nominal_iuran_bulanan: initialSettings.nominal_iuran_bulanan,
-        tahun_aktif: initialSettings.tahun_aktif,
-      });
-
-      await supabase.from("warga").upsert(
-        initialWarga.map((w) => ({
-          id: w.id,
-          nik: w.nik,
-          nama: w.nama,
-          blok: w.blok,
-          rt: w.rt || w.blok,
-          rw: w.rw || "RW 01",
-          no_hp: w.no_hp,
-          alamat: w.alamat,
-          status_kk: w.status_kk,
-          status_iuran: w.status_iuran,
-          pekerjaan: w.pekerjaan,
-        }))
-      );
-
-      await supabase.from("iuran_bulanan").upsert(
-        initialIuran.map((i) => ({
-          id: i.id,
-          warga_id: i.warga_id,
-          tahun: i.tahun,
-          bulan: i.bulan,
-          nominal: i.nominal,
-          status: i.status,
-          tanggal_bayar: i.tanggal_bayar,
-          metode_bayar: i.metode_bayar,
-          catatan: i.catatan,
-          dicatat_oleh: i.dicatat_oleh,
-          kwitansi_no: i.kwitansi_no,
-        }))
-      );
-
-      await supabase.from("transaksi_kas").upsert(
-        initialTransaksi.map((t) => ({
-          id: t.id,
-          tanggal: t.tanggal,
-          tipe: t.tipe,
-          kategori: t.kategori,
-          nominal: t.nominal,
-          uraian: t.uraian,
-          penanggung_jawab: t.penanggung_jawab,
-          saldo_setelah: t.saldo_setelah,
-        }))
-      );
-
-      await supabase.from("kegiatan_desa").upsert(
-        initialKegiatan.map((k) => ({
-          id: k.id,
-          nama_kegiatan: k.nama_kegiatan,
-          tanggal: k.tanggal,
-          waktu: k.waktu,
-          lokasi: k.lokasi,
-          kategori: k.kategori,
-          deskripsi: k.deskripsi,
-          penanggung_jawab: k.penanggung_jawab,
-          status_kegiatan: k.status_kegiatan,
-        }))
-      );
-
-      await supabase.from("absensi_kegiatan").upsert(
-        initialAbsensi.map((a) => ({
-          id: a.id,
-          kegiatan_id: a.kegiatan_id,
-          warga_id: a.warga_id,
-          status: a.status,
-          waktu_absen: a.waktu_absen,
-          keterangan: a.keterangan,
-        }))
-      );
-
-      setIsSupabaseOnline(true);
-    } catch (e) {
-      console.error("Gagal melakukan seeding data ke Supabase:", e);
-    }
-  };
+  }, [seedInitialDataToSupabase]);
 
   // Initialize from LocalStorage or Supabase
   useEffect(() => {
-    setIsClient(true);
+    isLoadedRef.current = true;
     try {
       const storedSettings = localStorage.getItem(STORAGE_KEYS.SETTINGS);
       if (storedSettings) setSettings(JSON.parse(storedSettings));
@@ -396,58 +396,58 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   // Save to LocalStorage whenever state updates (offline cache)
   useEffect(() => {
-    if (!isClient) return;
+    if (!isLoadedRef.current) return;
     try {
       localStorage.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify(settings));
     } catch (e) {
       console.error(e);
     }
-  }, [settings, isClient]);
+  }, [settings]);
 
   useEffect(() => {
-    if (!isClient) return;
+    if (!isLoadedRef.current) return;
     try {
       localStorage.setItem(STORAGE_KEYS.WARGA, JSON.stringify(wargaList));
     } catch (e) {
       console.error(e);
     }
-  }, [wargaList, isClient]);
+  }, [wargaList]);
 
   useEffect(() => {
-    if (!isClient) return;
+    if (!isLoadedRef.current) return;
     try {
       localStorage.setItem(STORAGE_KEYS.IURAN, JSON.stringify(iuranList));
     } catch (e) {
       console.error(e);
     }
-  }, [iuranList, isClient]);
+  }, [iuranList]);
 
   useEffect(() => {
-    if (!isClient) return;
+    if (!isLoadedRef.current) return;
     try {
       localStorage.setItem(STORAGE_KEYS.TRANSAKSI, JSON.stringify(transaksiList));
     } catch (e) {
       console.error(e);
     }
-  }, [transaksiList, isClient]);
+  }, [transaksiList]);
 
   useEffect(() => {
-    if (!isClient) return;
+    if (!isLoadedRef.current) return;
     try {
       localStorage.setItem(STORAGE_KEYS.KEGIATAN, JSON.stringify(kegiatanList));
     } catch (e) {
       console.error(e);
     }
-  }, [kegiatanList, isClient]);
+  }, [kegiatanList]);
 
   useEffect(() => {
-    if (!isClient) return;
+    if (!isLoadedRef.current) return;
     try {
       localStorage.setItem(STORAGE_KEYS.ABSENSI, JSON.stringify(absensiList));
     } catch (e) {
       console.error(e);
     }
-  }, [absensiList, isClient]);
+  }, [absensiList]);
 
   // Operations
   const updateSettings = async (newSettings: Partial<DesaSettings>) => {
@@ -576,7 +576,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const isNowLunas = status === "lunas";
 
     let recordToSave: IuranBulanan | null = null;
-    let newTxToSave: TransaksiKas | null = null;
+    let shouldAddTx = false;
+    let txNominal = 0;
 
     setIuranList((prev) => {
       const existingIdx = prev.findIndex(
@@ -604,14 +605,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         recordToSave = rec;
 
         if (isNowLunas && !wasLunas) {
-          addTransaksi({
-            tanggal: tanggalBayar || today,
-            tipe: "pemasukan",
-            kategori: "Iuran Bulanan",
-            nominal: nominal || old.nominal,
-            uraian: `Iuran Bulanan ${warga?.nama || "Warga"} - Bln ${bulan}/${tahun}`,
-            penanggung_jawab: settings.bendahara,
-          });
+          shouldAddTx = true;
+          txNominal = nominal || old.nominal;
         }
 
         return updated;
@@ -634,19 +629,24 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         recordToSave = rec;
 
         if (isNowLunas) {
-          addTransaksi({
-            tanggal: tanggalBayar || today,
-            tipe: "pemasukan",
-            kategori: "Iuran Bulanan",
-            nominal: rec.nominal,
-            uraian: `Iuran Bulanan ${warga?.nama || "Warga"} - Bln ${bulan}/${tahun}`,
-            penanggung_jawab: settings.bendahara,
-          });
+          shouldAddTx = true;
+          txNominal = rec.nominal;
         }
 
         return [...prev, rec];
       }
     });
+
+    if (shouldAddTx) {
+      addTransaksi({
+        tanggal: tanggalBayar || today,
+        tipe: "pemasukan",
+        kategori: "Iuran Bulanan",
+        nominal: txNominal,
+        uraian: `Iuran Bulanan ${warga?.nama || "Warga"} - Bln ${bulan}/${tahun}`,
+        penanggung_jawab: settings.bendahara,
+      });
+    }
 
     if (isSupabaseConfigured && supabase && recordToSave) {
       try {

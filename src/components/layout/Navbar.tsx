@@ -5,8 +5,6 @@ import { ThemeToggle } from "./ThemeToggle";
 import { useStore } from "@/lib/store";
 import {
   Building2,
-  Database,
-  CloudCheck,
   RefreshCw,
   SlidersHorizontal,
   Coins,
@@ -16,7 +14,6 @@ import {
   LayoutDashboard,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
 
 interface NavbarProps {
   activeTab: string;

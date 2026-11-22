@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState } from "react";
 import { Modal } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -16,8 +16,6 @@ import {
   QrCode,
   Banknote,
   Receipt,
-  User,
-  Calendar,
 } from "lucide-react";
 
 interface PaymentModalProps {
@@ -28,46 +26,31 @@ interface PaymentModalProps {
   tahun: number;
 }
 
-export function PaymentModal({
-  isOpen,
-  onClose,
-  warga,
-  bulan,
-  tahun,
-}: PaymentModalProps) {
+interface PaymentModalContentProps {
+  onClose: () => void;
+  warga: Warga;
+  bulan: number;
+  tahun: number;
+}
+
+function PaymentModalContent({ onClose, warga, bulan, tahun }: PaymentModalContentProps) {
   const { iuranList, updateIuranStatus, settings } = useStore();
 
-  const record: IuranBulanan | undefined = warga
-    ? iuranList.find(
-        (i) => i.warga_id === warga.id && i.tahun === tahun && i.bulan === bulan
-      )
-    : undefined;
+  const record: IuranBulanan | undefined = iuranList.find(
+    (i) => i.warga_id === warga.id && i.tahun === tahun && i.bulan === bulan
+  );
 
-  const [status, setStatus] = useState<StatusPembayaran>("lunas");
-  const [nominal, setNominal] = useState<number>(settings.nominal_iuran_bulanan);
-  const [metodeBayar, setMetodeBayar] = useState<MetodePembayaran>("tunai");
-  const [tanggalBayar, setTanggalBayar] = useState<string>("");
-  const [catatan, setCatatan] = useState<string>("");
-  const [showReceiptPreview, setShowReceiptPreview] = useState<boolean>(false);
+  const [status, setStatus] = useState<StatusPembayaran>(() => record?.status || "lunas");
+  const [nominal, setNominal] = useState<number>(() => record?.nominal || settings.nominal_iuran_bulanan);
+  const [metodeBayar, setMetodeBayar] = useState<MetodePembayaran>(() => record?.metode_bayar || "tunai");
+  const [tanggalBayar, setTanggalBayar] = useState<string>(() => record?.tanggal_bayar || "");
+  const [catatan, setCatatan] = useState<string>(() => record?.catatan || "");
 
-  useEffect(() => {
-    if (record) {
-      setStatus(record.status);
-      setNominal(record.nominal || settings.nominal_iuran_bulanan);
-      setMetodeBayar(record.metode_bayar || "tunai");
-      setTanggalBayar(record.tanggal_bayar || new Date().toISOString().split("T")[0]);
-      setCatatan(record.catatan || "");
-    } else {
-      setStatus("lunas");
-      setNominal(settings.nominal_iuran_bulanan);
-      setMetodeBayar("tunai");
+  React.useEffect(() => {
+    if (!record?.tanggal_bayar) {
       setTanggalBayar(new Date().toISOString().split("T")[0]);
-      setCatatan("");
     }
-    setShowReceiptPreview(false);
-  }, [record, isOpen, settings.nominal_iuran_bulanan]);
-
-  if (!warga) return null;
+  }, [record?.tanggal_bayar]);
 
   const handleSave = () => {
     updateIuranStatus({
@@ -90,19 +73,7 @@ export function PaymentModal({
   const isLunas = status === "lunas";
 
   return (
-    <Modal
-      isOpen={isOpen}
-      onClose={onClose}
-      title={
-        <div className="flex items-center gap-2">
-          <Receipt className="h-5 w-5 text-emerald-600" />
-          <span>Konfirmasi Iuran Warga</span>
-        </div>
-      }
-      description={`Periode ${formatMonthName(bulan - 1)} ${tahun}`}
-      maxWidth="md"
-    >
-      <div className="space-y-4">
+    <div className="space-y-4">
         {/* Resident Summary Banner */}
         <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-800 flex items-center justify-between">
           <div className="flex items-center gap-3">
@@ -303,6 +274,38 @@ export function PaymentModal({
           </Button>
         </div>
       </div>
+  );
+}
+
+export function PaymentModal({
+  isOpen,
+  onClose,
+  warga,
+  bulan,
+  tahun,
+}: PaymentModalProps) {
+  if (!isOpen || !warga) return null;
+
+  return (
+    <Modal
+      isOpen={isOpen}
+      onClose={onClose}
+      title={
+        <div className="flex items-center gap-2">
+          <Receipt className="h-5 w-5 text-emerald-600" />
+          <span>Konfirmasi Iuran Warga</span>
+        </div>
+      }
+      description={`Periode ${formatMonthName(bulan - 1)} ${tahun}`}
+      maxWidth="md"
+    >
+      <PaymentModalContent
+        key={`${warga.id}-${tahun}-${bulan}`}
+        warga={warga}
+        bulan={bulan}
+        tahun={tahun}
+        onClose={onClose}
+      />
     </Modal>
   );
 }

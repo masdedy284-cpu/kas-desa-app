@@ -21,7 +21,7 @@ export function AddWargaModal({ isOpen, onClose }: AddWargaModalProps) {
   const [blok, setBlok] = useState("Blok A1");
   const [noHp, setNoHp] = useState("");
   const [alamat, setAlamat] = useState("");
-  const [statusKk, setStatusKk] = useState<"Kepala Keluarga" | "Anggota Keluarga">("Kepala Keluarga");
+  const statusKk = "Kepala Keluarga";
   const [statusIuran, setStatusIuran] = useState<StatusIuranWarga>("aktif");
   const [pekerjaan, setPekerjaan] = useState("");
 

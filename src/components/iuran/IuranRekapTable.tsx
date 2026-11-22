@@ -8,22 +8,15 @@ import {
   getShortMonthName,
   formatMonthName,
 } from "@/lib/utils";
-import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Badge } from "@/components/ui/badge";
 import { PaymentModal } from "./PaymentModal";
 import {
   Search,
-  Filter,
   Check,
-  X,
   FileSpreadsheet,
   Calendar,
-  Sparkles,
-  HelpCircle,
-  CheckCircle2,
-  AlertCircle,
 } from "lucide-react";
 
 export function IuranRekapTable() {
@@ -97,7 +90,9 @@ export function IuranRekapTable() {
     const totals: { [key: number]: number } = {};
     for (let b = 1; b <= 12; b++) {
       totals[b] = filteredWarga.reduce((sum, w) => {
-        const rec = getDuesRecord(w.id, b);
+        const rec = iuranList.find(
+          (i) => i.warga_id === w.id && i.tahun === selectedYear && i.bulan === b
+        );
         return rec?.status === "lunas" ? sum + rec.nominal : sum;
       }, 0);
     }

@@ -23,8 +23,6 @@ import {
   FileSpreadsheet,
   Plus,
   ShieldCheck,
-  Calendar,
-  Sparkles,
 } from "lucide-react";
 
 export default function Home() {
@@ -35,11 +33,11 @@ export default function Home() {
   const [settingsModalOpen, setSettingsModalOpen] = useState(false);
   const [addKasModalOpen, setAddKasModalOpen] = useState(false);
   const [addKegiatanModalOpen, setAddKegiatanModalOpen] = useState(false);
-  const [todayStr, setTodayStr] = useState<string>("");
-
-  React.useEffect(() => {
-    setTodayStr(formatDateIndo(new Date().toISOString().split("T")[0]));
-  }, []);
+  const todayStr = React.useSyncExternalStore(
+    () => () => {},
+    () => formatDateIndo(new Date().toISOString().split("T")[0]),
+    () => ""
+  );
 
   return (
     <div className="min-h-screen flex flex-col bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
@@ -268,20 +266,26 @@ export default function Home() {
       </footer>
 
       {/* Global Modals */}
-      <SupabaseConfigModal
-        isOpen={settingsModalOpen}
-        onClose={() => setSettingsModalOpen(false)}
-      />
+      {settingsModalOpen && (
+        <SupabaseConfigModal
+          isOpen={settingsModalOpen}
+          onClose={() => setSettingsModalOpen(false)}
+        />
+      )}
 
-      <AddKasModal
-        isOpen={addKasModalOpen}
-        onClose={() => setAddKasModalOpen(false)}
-      />
+      {addKasModalOpen && (
+        <AddKasModal
+          isOpen={addKasModalOpen}
+          onClose={() => setAddKasModalOpen(false)}
+        />
+      )}
 
-      <AddKegiatanModal
-        isOpen={addKegiatanModalOpen}
-        onClose={() => setAddKegiatanModalOpen(false)}
-      />
+      {addKegiatanModalOpen && (
+        <AddKegiatanModal
+          isOpen={addKegiatanModalOpen}
+          onClose={() => setAddKegiatanModalOpen(false)}
+        />
+      )}
     </div>
   );
 }

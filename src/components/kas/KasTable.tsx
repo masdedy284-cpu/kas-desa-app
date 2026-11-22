@@ -3,7 +3,7 @@
 import React, { useState, useMemo } from "react";
 import { useStore } from "@/lib/store";
 import { formatRupiah, formatDateIndo } from "@/lib/utils";
-import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -11,13 +11,9 @@ import { AddKasModal } from "./AddKasModal";
 import {
   Search,
   Plus,
-  ArrowDownLeft,
-  ArrowUpRight,
   Trash2,
   FileSpreadsheet,
   Wallet,
-  Receipt,
-  Download,
 } from "lucide-react";
 
 export function KasTable() {
@@ -41,8 +37,8 @@ export function KasTable() {
         if (searchQuery.trim()) {
           const q = searchQuery.toLowerCase();
           const matchUraian = t.uraian.toLowerCase().includes(q);
-          const matchPj = t.penanggung_jawab.toLowerCase().includes(q);
-          const matchKategori = t.kategori.toLowerCase().includes(q);
+          const matchPj = (t.penanggung_jawab || "").toLowerCase().includes(q);
+          const matchKategori = (t.kategori || "").toLowerCase().includes(q);
           if (!matchUraian && !matchPj && !matchKategori) return false;
         }
         return true;
@@ -51,7 +47,7 @@ export function KasTable() {
   }, [transaksiList, filterTipe, filterKategori, searchQuery]);
 
   const handleExportCSV = () => {
-    const headers = ["No", "Tanggal", "Tipe", "Kategori", "Nominal Masuk", "Nominal Keluar", "Uraian", "Penanggung Jawab"];
+    const headers = ["No", "Tanggal", "Tipe", "Kategori", "Nominal Masuk", "Nominal Keluar", "Uraian"];
     const rows = filteredTransactions.map((t, idx) => [
       idx + 1,
       t.tanggal,
@@ -60,7 +56,6 @@ export function KasTable() {
       t.tipe === "pemasukan" ? t.nominal : 0,
       t.tipe === "pengeluaran" ? t.nominal : 0,
       `"${t.uraian.replace(/"/g, '""')}"`,
-      `"${t.penanggung_jawab}"`,
     ]);
 
     const csvContent =
@@ -174,7 +169,6 @@ export function KasTable() {
                 <th className="py-3 px-3 text-right text-rose-600 dark:text-rose-400 min-w-[120px]">
                   Keluar (-)
                 </th>
-                <th className="py-3 px-3 text-center w-28">Penanggung Jawab</th>
                 <th className="py-3 px-3 text-center w-16">Aksi</th>
               </tr>
             </thead>
@@ -213,9 +207,6 @@ export function KasTable() {
                     </td>
                     <td className="py-3 px-3 text-right font-bold text-rose-600 dark:text-rose-400">
                       {!isIncome ? formatRupiah(tx.nominal) : "-"}
-                    </td>
-                    <td className="py-3 px-3 text-center text-slate-600 dark:text-slate-400">
-                      {tx.penanggung_jawab}
                     </td>
                     <td className="py-3 px-3 text-center">
                       <button

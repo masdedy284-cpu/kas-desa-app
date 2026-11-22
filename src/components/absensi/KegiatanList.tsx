@@ -4,7 +4,7 @@ import React, { useState } from "react";
 import { useStore } from "@/lib/store";
 import { KegiatanDesa } from "@/lib/types";
 import { formatDateIndo } from "@/lib/utils";
-import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { PresensiModal } from "./PresensiModal";
@@ -15,7 +15,6 @@ import {
   Clock,
   MapPin,
   Users,
-  CheckCircle2,
   Trash2,
   UserCheck,
   Shield,

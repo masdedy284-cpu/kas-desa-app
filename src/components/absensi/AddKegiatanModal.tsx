@@ -24,8 +24,10 @@ export function AddKegiatanModal({ isOpen, onClose }: AddKegiatanModalProps) {
   const [penanggungJawab, setPenanggungJawab] = useState(settings.kepala_desa);
 
   React.useEffect(() => {
-    setTanggal(new Date().toISOString().split("T")[0]);
-  }, []);
+    if (isOpen) {
+      setTanggal(new Date().toISOString().split("T")[0]);
+    }
+  }, [isOpen]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();

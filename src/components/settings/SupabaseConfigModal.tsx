@@ -13,7 +13,6 @@ import {
   Copy,
   RefreshCw,
   RotateCcw,
-  Sparkles,
   ExternalLink,
 } from "lucide-react";
 

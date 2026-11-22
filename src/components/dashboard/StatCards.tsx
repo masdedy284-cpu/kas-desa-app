@@ -9,10 +9,7 @@ import {
   TrendingUp,
   TrendingDown,
   CheckCircle2,
-  Users,
   CalendarCheck,
-  ArrowUpRight,
-  ArrowDownRight,
 } from "lucide-react";
 
 export function StatCards() {

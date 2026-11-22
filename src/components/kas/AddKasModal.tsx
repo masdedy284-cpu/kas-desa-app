@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useStore } from "@/lib/store";
 import { TipeTransaksi } from "@/lib/types";
-import { PlusCircle, ArrowDownLeft, ArrowUpRight } from "lucide-react";
+import { ArrowDownLeft, ArrowUpRight } from "lucide-react";
 
 interface AddKasModalProps {
   isOpen: boolean;
@@ -21,17 +21,18 @@ export function AddKasModal({ isOpen, onClose }: AddKasModalProps) {
   const [nominal, setNominal] = useState<string>("");
   const [tanggal, setTanggal] = useState<string>("");
   const [uraian, setUraian] = useState<string>("");
-  const [penanggungJawab, setPenanggungJawab] = useState<string>(settings.bendahara);
 
   React.useEffect(() => {
-    setTanggal(new Date().toISOString().split("T")[0]);
-  }, []);
+    if (isOpen) {
+      setTanggal(new Date().toISOString().split("T")[0]);
+    }
+  }, [isOpen]);
 
   const categoriesIncome = [
     "Iuran Bulanan",
     "Donasi / Sumbangan",
     "Dana Bantuan Sosial",
-    "Kas RT/RW",
+    "Kas Paguyuban",
     "Pendapatan Lainnya",
   ];
 
@@ -59,7 +60,7 @@ export function AddKasModal({ isOpen, onClose }: AddKasModalProps) {
       kategori,
       nominal: Number(nominal),
       uraian,
-      penanggung_jawab: penanggungJawab,
+      penanggung_jawab: settings.bendahara || "Bendahara",
     });
 
     // Reset & close
@@ -170,18 +171,6 @@ export function AddKasModal({ isOpen, onClose }: AddKasModalProps) {
             placeholder="Contoh: Santunan warga musibah sakit duka RT 02"
             value={uraian}
             onChange={(e) => setUraian(e.target.value)}
-          />
-        </div>
-
-        {/* PIC / Penanggung Jawab */}
-        <div>
-          <label className="text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1 block">
-            Penanggung Jawab / Pencatat
-          </label>
-          <Input
-            type="text"
-            value={penanggungJawab}
-            onChange={(e) => setPenanggungJawab(e.target.value)}
           />
         </div>
 

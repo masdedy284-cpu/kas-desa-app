@@ -3,27 +3,22 @@
 import React, { useState } from "react";
 import { useStore } from "@/lib/store";
 import { formatRupiah, formatDateIndo, formatMonthName } from "@/lib/utils";
-import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import {
   FileSpreadsheet,
   Printer,
-  FileText,
-  Calendar,
-  Building,
-  CheckCircle,
   Download,
 } from "lucide-react";
 
 export function LaporanView() {
   const { settings, transaksiList, wargaList, iuranList, totalKas, totalPemasukan, totalPengeluaran } = useStore();
-  const [reportType, setReportType] = useState<"kas" | "iuran" | "lengkap">("lengkap");
-  const [selectedYear, setSelectedYear] = useState<number>(settings.tahun_aktif);
-  const [currentDateStr, setCurrentDateStr] = useState<string>("");
-
-  React.useEffect(() => {
-    setCurrentDateStr(formatDateIndo(new Date().toISOString().split("T")[0]));
-  }, []);
+  const [selectedYear] = useState<number>(settings.tahun_aktif);
+  const currentDateStr = React.useSyncExternalStore(
+    () => () => {},
+    () => formatDateIndo(new Date().toISOString().split("T")[0]),
+    () => ""
+  );
 
   const handlePrint = () => {
     window.print();
