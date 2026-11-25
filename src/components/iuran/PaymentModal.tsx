@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Warga, IuranBulanan, StatusPembayaran, MetodePembayaran } from "@/lib/types";
 import { useStore } from "@/lib/store";
-import { formatRupiah, formatMonthName, formatDateIndo } from "@/lib/utils";
+import { formatRupiah, formatMonthName, formatDateIndo, getLocalDateString } from "@/lib/utils";
 import {
   CheckCircle2,
   XCircle,
@@ -40,25 +40,28 @@ function PaymentModalContent({ onClose, warga, bulan, tahun }: PaymentModalConte
     (i) => i.warga_id === warga.id && i.tahun === tahun && i.bulan === bulan
   );
 
-  const [status, setStatus] = useState<StatusPembayaran>(() => record?.status || "lunas");
+  const [status, setStatus] = useState<StatusPembayaran>(() => {
+    if (record?.status) return record.status;
+    if (warga.status_iuran === "lansia" || warga.status_iuran === "keringanan") return "bebas";
+    return "lunas";
+  });
   const [nominal, setNominal] = useState<number>(() => record?.nominal || settings.nominal_iuran_bulanan);
   const [metodeBayar, setMetodeBayar] = useState<MetodePembayaran>(() => record?.metode_bayar || "tunai");
-  const [tanggalBayar, setTanggalBayar] = useState<string>(() => record?.tanggal_bayar || "");
+  const [tanggalBayar, setTanggalBayar] = useState<string>(
+    () => record?.tanggal_bayar || getLocalDateString()
+  );
   const [catatan, setCatatan] = useState<string>(() => record?.catatan || "");
 
-  React.useEffect(() => {
-    if (!record?.tanggal_bayar) {
-      setTanggalBayar(new Date().toISOString().split("T")[0]);
-    }
-  }, [record?.tanggal_bayar]);
-
   const handleSave = () => {
+    const validNominal = status === "lunas" ? Math.max(0, Number(nominal) || 0) : Number(nominal) || settings.nominal_iuran_bulanan;
+    if (status === "lunas" && validNominal <= 0) return;
+
     updateIuranStatus({
       wargaId: warga.id,
       tahun,
       bulan,
       status,
-      nominal: Number(nominal),
+      nominal: validNominal,
       metodeBayar: status === "lunas" ? metodeBayar : null,
       tanggalBayar: status === "lunas" ? tanggalBayar : null,
       catatan,

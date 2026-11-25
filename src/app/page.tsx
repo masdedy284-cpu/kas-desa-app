@@ -14,7 +14,7 @@ import { SupabaseConfigModal } from "@/components/settings/SupabaseConfigModal";
 import { AddKasModal } from "@/components/kas/AddKasModal";
 import { AddKegiatanModal } from "@/components/absensi/AddKegiatanModal";
 import { useStore } from "@/lib/store";
-import { formatDateIndo } from "@/lib/utils";
+import { formatDateIndo, getLocalDateString } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import {
   Coins,
@@ -35,7 +35,7 @@ export default function Home() {
   const [addKegiatanModalOpen, setAddKegiatanModalOpen] = useState(false);
   const todayStr = React.useSyncExternalStore(
     () => () => {},
-    () => formatDateIndo(new Date().toISOString().split("T")[0]),
+    () => formatDateIndo(getLocalDateString()),
     () => ""
   );
 
@@ -162,7 +162,7 @@ export default function Home() {
                   Matriks Rekapitulasi Iuran Warga Bulanan
                 </h2>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                  Tabel interaktif iuran kas sosial desa Januari - Desember {settings.tahun_aktif}
+                  Tabel interaktif iuran kas sosial desa Januari - Desember
                 </p>
               </div>
             </div>

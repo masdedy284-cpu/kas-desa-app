@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useStore } from "@/lib/store";
 import { TipeTransaksi } from "@/lib/types";
+import { getLocalDateString } from "@/lib/utils";
 import { ArrowDownLeft, ArrowUpRight } from "lucide-react";
 
 interface AddKasModalProps {
@@ -19,14 +20,8 @@ export function AddKasModal({ isOpen, onClose }: AddKasModalProps) {
   const [tipe, setTipe] = useState<TipeTransaksi>("pemasukan");
   const [kategori, setKategori] = useState<string>("Iuran Bulanan");
   const [nominal, setNominal] = useState<string>("");
-  const [tanggal, setTanggal] = useState<string>("");
+  const [tanggal, setTanggal] = useState<string>(() => getLocalDateString());
   const [uraian, setUraian] = useState<string>("");
-
-  React.useEffect(() => {
-    if (isOpen) {
-      setTanggal(new Date().toISOString().split("T")[0]);
-    }
-  }, [isOpen]);
 
   const categoriesIncome = [
     "Iuran Bulanan",
@@ -66,6 +61,7 @@ export function AddKasModal({ isOpen, onClose }: AddKasModalProps) {
     // Reset & close
     setNominal("");
     setUraian("");
+    setTanggal(getLocalDateString());
     onClose();
   };
 
@@ -120,8 +116,8 @@ export function AddKasModal({ isOpen, onClose }: AddKasModalProps) {
             <Input
               type="number"
               required
-              min="1000"
-              step="1000"
+              min="1"
+              step="any"
               placeholder="Contoh: 150000"
               value={nominal}
               onChange={(e) => setNominal(e.target.value)}

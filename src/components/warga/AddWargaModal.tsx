@@ -14,33 +14,41 @@ interface AddWargaModalProps {
 }
 
 export function AddWargaModal({ isOpen, onClose }: AddWargaModalProps) {
-  const { addWarga, settings } = useStore();
+  const { addWarga, wargaList, settings } = useStore();
+
+  const blokList = settings.blok_list || BLOK_OPTIONS;
 
   const [nik, setNik] = useState("");
   const [nama, setNama] = useState("");
-  const [blok, setBlok] = useState("Blok A1");
+  const [blok, setBlok] = useState(() => blokList[0] || "Blok A1");
   const [noHp, setNoHp] = useState("");
   const [alamat, setAlamat] = useState("");
   const statusKk = "Kepala Keluarga";
   const [statusIuran, setStatusIuran] = useState<StatusIuranWarga>("aktif");
   const [pekerjaan, setPekerjaan] = useState("");
-
-  const blokList = settings.blok_list || BLOK_OPTIONS;
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!nik.trim() || !nama.trim() || !alamat.trim()) return;
+    setErrorMsg(null);
+    const trimmedNik = nik.trim();
+    if (!trimmedNik || !nama.trim() || !alamat.trim()) return;
+
+    if (wargaList.some((w) => w.nik === trimmedNik)) {
+      setErrorMsg("NIK sudah terdaftar di data warga.");
+      return;
+    }
 
     addWarga({
-      nik,
-      nama,
+      nik: trimmedNik,
+      nama: nama.trim(),
       blok,
       rt: blok,
-      no_hp: noHp,
-      alamat,
+      no_hp: noHp.trim(),
+      alamat: alamat.trim(),
       status_kk: statusKk,
       status_iuran: statusIuran,
-      pekerjaan,
+      pekerjaan: pekerjaan.trim(),
     });
 
     setNik("");
@@ -60,6 +68,11 @@ export function AddWargaModal({ isOpen, onClose }: AddWargaModalProps) {
       maxWidth="md"
     >
       <form onSubmit={handleSubmit} className="space-y-4">
+        {errorMsg && (
+          <div className="p-2.5 rounded-lg bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 text-xs font-semibold text-rose-700 dark:text-rose-300">
+            {errorMsg}
+          </div>
+        )}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
             <label className="text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1 block">

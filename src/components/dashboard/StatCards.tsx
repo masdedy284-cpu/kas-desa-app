@@ -2,7 +2,7 @@
 
 import React from "react";
 import { useStore } from "@/lib/store";
-import { formatRupiah } from "@/lib/utils";
+import { formatRupiah, formatMonthName } from "@/lib/utils";
 import { Card, CardContent } from "@/components/ui/card";
 import {
   Wallet,
@@ -14,6 +14,7 @@ import {
 
 export function StatCards() {
   const {
+    settings,
     totalKas,
     pemasukanBulanIni,
     pengeluaranBulanIni,
@@ -23,12 +24,18 @@ export function StatCards() {
   } = useStore();
 
   const totalKK = wargaList.filter((w) => w.status_kk === "Kepala Keluarga").length;
+  const currentMonthIndex = React.useSyncExternalStore(
+    () => () => {},
+    () => new Date().getMonth(),
+    () => 10
+  );
+  const currentMonthName = formatMonthName(currentMonthIndex);
 
   const stats = [
     {
       title: "Total Saldo Kas & Keuangan",
       value: formatRupiah(totalKas),
-      subtitle: "Saldo kas Villa Danupayan Permai",
+      subtitle: `Saldo kas ${settings.nama_desa}`,
       icon: Wallet,
       iconBg: "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 dark:bg-emerald-500/20",
       borderAccent: "border-emerald-500/30",
@@ -45,7 +52,7 @@ export function StatCards() {
       iconBg: "bg-blue-500/10 text-blue-600 dark:text-blue-400 dark:bg-blue-500/20",
       borderAccent: "border-blue-500/30",
       indicator: {
-        text: "November 2026",
+        text: `${currentMonthName} ${settings.tahun_aktif}`,
         positive: true,
       },
     },

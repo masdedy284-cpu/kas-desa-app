@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { KegiatanDesa, StatusKehadiran } from "@/lib/types";
 import { useStore } from "@/lib/store";
-import { formatDateIndo } from "@/lib/utils";
+import { formatDateIndo, downloadCSV } from "@/lib/utils";
 import {
   CalendarCheck,
   FileSpreadsheet,
@@ -51,8 +51,8 @@ export function PresensiModal({
   const hadirCount = currentAbsensi.filter((a) => a.status === "hadir").length;
   const izinCount = currentAbsensi.filter((a) => a.status === "izin").length;
   const sakitCount = currentAbsensi.filter((a) => a.status === "sakit").length;
-  const alpaCount = currentAbsensi.filter((a) => a.status === "alpa").length;
   const totalWarga = wargaList.length;
+  const alpaCount = Math.max(0, totalWarga - hadirCount - izinCount - sakitCount);
   const hadirPercent = totalWarga > 0 ? Math.round((hadirCount / totalWarga) * 100) : 0;
 
   const handleStatusChange = (wargaId: string, status: StatusKehadiran) => {
@@ -65,29 +65,20 @@ export function PresensiModal({
       const rec = getRecord(w.id);
       return [
         idx + 1,
-        `"${w.nama}"`,
+        w.nama,
         `'${w.nik}`,
-        w.blok || w.rt,
+        w.blok || w.rt || "",
         rec?.status || "Belum Absen",
         rec?.waktu_absen || "-",
-        `"${rec?.keterangan || ""}"`,
+        rec?.keterangan || "",
       ];
     });
 
-    const csvContent =
-      "data:text/csv;charset=utf-8,\uFEFF" +
-      [headers.join(","), ...rows.map((e) => e.join(","))].join("\n");
-
-    const encodedUri = encodeURI(csvContent);
-    const link = document.createElement("a");
-    link.setAttribute("href", encodedUri);
-    link.setAttribute(
-      "download",
-      `Daftar_Presensi_${kegiatan.nama_kegiatan.replace(/\s+/g, "_")}_${kegiatan.tanggal}.csv`
+    downloadCSV(
+      `Daftar_Presensi_${kegiatan.nama_kegiatan.replace(/\s+/g, "_")}_${kegiatan.tanggal}.csv`,
+      headers,
+      rows
     );
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
   };
 
   return (
@@ -202,7 +193,7 @@ export function PresensiModal({
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
               {filteredWarga.map((w, idx) => {
                 const rec = getRecord(w.id);
-                const currentStatus: StatusKehadiran = rec?.status || "alpa";
+                const currentStatus: StatusKehadiran | null = rec?.status || null;
 
                 return (
                   <tr
@@ -250,16 +241,28 @@ export function PresensiModal({
                     </td>
                     <td className="py-2 px-3 text-slate-500 text-[11px]">
                       <input
+                        key={`${w.id}-${rec?.keterangan || ""}`}
                         type="text"
                         placeholder="Catatan..."
                         defaultValue={rec?.keterangan || ""}
-                        onBlur={(e) => updateAbsensi(kegiatan.id, w.id, currentStatus, e.target.value)}
+                        onBlur={(e) => {
+                          if (e.target.value === (rec?.keterangan || "")) return;
+                          updateAbsensi(kegiatan.id, w.id, currentStatus || "alpa", e.target.value);
+                        }}
                         className="w-full bg-transparent border-b border-transparent hover:border-slate-300 focus:border-emerald-500 focus:outline-none text-xs"
                       />
                     </td>
                   </tr>
                 );
               })}
+
+              {filteredWarga.length === 0 && (
+                <tr>
+                  <td colSpan={6} className="py-10 text-center text-slate-400">
+                    Tidak ada data warga yang sesuai dengan filter.
+                  </td>
+                </tr>
+              )}
             </tbody>
           </table>
         </div>

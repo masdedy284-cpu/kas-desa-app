@@ -34,6 +34,7 @@ export function SupabaseConfigModal({ isOpen, onClose }: SupabaseConfigModalProp
   const [activeTab, setActiveTab] = useState<"desa" | "supabase">("desa");
   const [copied, setCopied] = useState(false);
   const [syncStatus, setSyncStatus] = useState<string | null>(null);
+  const [saveSuccess, setSaveSuccess] = useState(false);
 
   // Form states for village settings
   const [namaDesa, setNamaDesa] = useState(settings.nama_desa);
@@ -41,19 +42,24 @@ export function SupabaseConfigModal({ isOpen, onClose }: SupabaseConfigModalProp
   const [bendahara, setBendahara] = useState(settings.bendahara);
   const [sekretaris, setSekretaris] = useState(settings.sekretaris);
   const [nominalIuran, setNominalIuran] = useState(settings.nominal_iuran_bulanan);
+  const [tahunAktif, setTahunAktif] = useState(settings.tahun_aktif);
   const [rw, setRw] = useState(settings.rw || "RW 01");
 
   const handleSaveSettings = (e: React.FormEvent) => {
     e.preventDefault();
+    const validNominal = Number(nominalIuran) > 0 ? Number(nominalIuran) : settings.nominal_iuran_bulanan;
+    const validTahun = Number(tahunAktif) >= 2020 ? Number(tahunAktif) : settings.tahun_aktif;
     updateSettings({
-      nama_desa: namaDesa,
-      kepala_desa: kepalaDesa,
-      bendahara: bendahara,
-      sekretaris: sekretaris,
-      nominal_iuran_bulanan: Number(nominalIuran),
-      rw,
+      nama_desa: namaDesa.trim() || settings.nama_desa,
+      kepala_desa: kepalaDesa.trim() || settings.kepala_desa,
+      bendahara: bendahara.trim() || settings.bendahara,
+      sekretaris: sekretaris.trim() || settings.sekretaris,
+      nominal_iuran_bulanan: validNominal,
+      tahun_aktif: validTahun,
+      rw: rw.trim() || "RW 01",
     });
-    alert("Profil desa berhasil diperbarui!");
+    setSaveSuccess(true);
+    setTimeout(() => setSaveSuccess(false), 3000);
   };
 
   const handleCopySQL = () => {
@@ -61,10 +67,11 @@ export function SupabaseConfigModal({ isOpen, onClose }: SupabaseConfigModalProp
 -- Jalankan di SQL Editor dashboard Supabase Anda:
 CREATE TABLE IF NOT EXISTS warga (
     id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
-    nik VARCHAR(20) UNIQUE NOT NULL,
+    nik VARCHAR(25) UNIQUE NOT NULL,
     nama VARCHAR(150) NOT NULL,
-    rt VARCHAR(10) NOT NULL,
-    rw VARCHAR(10) NOT NULL DEFAULT 'RW 02',
+    blok VARCHAR(50) DEFAULT 'Blok A1',
+    rt VARCHAR(50) NOT NULL DEFAULT 'Blok A1',
+    rw VARCHAR(50) NOT NULL DEFAULT 'RW 01',
     no_hp VARCHAR(25),
     alamat TEXT,
     status_kk VARCHAR(30) DEFAULT 'Kepala Keluarga',
@@ -97,6 +104,7 @@ CREATE TABLE IF NOT EXISTS transaksi_kas (
     nominal NUMERIC(15, 2) NOT NULL,
     uraian TEXT NOT NULL,
     penanggung_jawab VARCHAR(150) NOT NULL,
+    bukti_nota TEXT,
     saldo_setelah NUMERIC(15, 2),
     created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
 );
@@ -121,7 +129,24 @@ CREATE TABLE IF NOT EXISTS absensi_kegiatan (
     status VARCHAR(20) NOT NULL DEFAULT 'hadir',
     waktu_absen VARCHAR(20),
     keterangan TEXT,
-    created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL,
+    CONSTRAINT unique_absensi_kegiatan_warga UNIQUE (kegiatan_id, warga_id)
+);
+
+CREATE TABLE IF NOT EXISTS pengaturan_desa (
+    id INTEGER PRIMARY KEY DEFAULT 1,
+    nama_desa VARCHAR(150) NOT NULL DEFAULT 'Villa Danupayan Permai',
+    dusun VARCHAR(100) DEFAULT 'Villa Danupayan Permai',
+    rw VARCHAR(20) DEFAULT 'RW 01',
+    kecamatan VARCHAR(100) DEFAULT 'Kecamatan Bulu',
+    kabupaten VARCHAR(100) DEFAULT 'Kabupaten Temanggung',
+    provinsi VARCHAR(100) DEFAULT 'Jawa Tengah',
+    kepala_desa VARCHAR(150) DEFAULT 'Drs. H. Mulyono',
+    bendahara VARCHAR(150) DEFAULT 'Ahmad Fauzi, S.E.',
+    sekretaris VARCHAR(150) DEFAULT 'Dian Wahyuni, S.Kom',
+    nominal_iuran_bulanan NUMERIC(10, 2) DEFAULT 35000,
+    tahun_aktif INTEGER DEFAULT 2026,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
 );`;
 
     navigator.clipboard.writeText(sqlCode);
@@ -239,10 +264,26 @@ CREATE TABLE IF NOT EXISTS absensi_kegiatan (
 
               <div>
                 <label className="text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1 block">
+                  Tahun Anggaran Berjalan (Default)
+                </label>
+                <Input
+                  type="number"
+                  min="2020"
+                  max="2100"
+                  value={tahunAktif}
+                  onChange={(e) => setTahunAktif(Number(e.target.value))}
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1 block">
                   Tarif Iuran Bulanan Standar (Rp)
                 </label>
                 <Input
                   type="number"
+                  min="1000"
                   step="1000"
                   value={nominalIuran}
                   onChange={(e) => setNominalIuran(Number(e.target.value))}
@@ -250,7 +291,14 @@ CREATE TABLE IF NOT EXISTS absensi_kegiatan (
               </div>
             </div>
 
-            <div className="pt-2 flex justify-end">
+            <div className="pt-2 flex items-center justify-between gap-3">
+              <div>
+                {saveSuccess && (
+                  <span className="text-xs font-semibold text-emerald-600 dark:text-emerald-400">
+                    Profil desa berhasil diperbarui!
+                  </span>
+                )}
+              </div>
               <Button type="submit" variant="primary" size="sm">
                 Simpan Profil Desa
               </Button>

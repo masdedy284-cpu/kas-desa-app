@@ -7,6 +7,8 @@ import {
   formatRupiah,
   getShortMonthName,
   formatMonthName,
+  downloadCSV,
+  getLocalDateString,
 } from "@/lib/utils";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -32,6 +34,25 @@ export function IuranRekapTable() {
   const [selectedWarga, setSelectedWarga] = useState<Warga | null>(null);
   const [selectedBulan, setSelectedBulan] = useState<number>(1);
 
+  // Dynamic available years list (supports past years, current, and years after 2027 up to 2035+)
+  const availableYears = useMemo(() => {
+    const years = new Set<number>();
+    const baseYear = settings.tahun_aktif || 2026;
+    const minYear = 2024;
+    const maxYear = Math.max(2035, baseYear + 10);
+
+    for (let y = minYear; y <= maxYear; y++) {
+      years.add(y);
+    }
+    iuranList.forEach((i) => {
+      if (i.tahun) years.add(i.tahun);
+    });
+    if (settings.tahun_aktif) years.add(settings.tahun_aktif);
+    if (selectedYear) years.add(selectedYear);
+
+    return Array.from(years).sort((a, b) => a - b);
+  }, [settings.tahun_aktif, selectedYear, iuranList]);
+
   // Filtered residents
   const filteredWarga = useMemo(() => {
     return wargaList.filter((w) => {
@@ -45,9 +66,26 @@ export function IuranRekapTable() {
 
       // Dues compliance filter: "menunggak"
       if (filterStatus === "menunggak") {
-        const hasUnpaid = iuranList.some(
-          (i) => i.warga_id === w.id && i.tahun === selectedYear && i.status === "belum" && i.bulan <= 11
-        );
+        if (w.status_iuran !== "aktif") return false;
+
+        const now = new Date();
+        const currentYear = settings.tahun_aktif || now.getFullYear();
+
+        // If the selected year is in the future, nobody is overdue yet
+        if (selectedYear > currentYear) return false;
+
+        const maxBulanToCheck = selectedYear < currentYear ? 12 : now.getMonth() + 1;
+
+        let hasUnpaid = false;
+        for (let b = 1; b <= maxBulanToCheck; b++) {
+          const rec = iuranList.find(
+            (i) => i.warga_id === w.id && i.tahun === selectedYear && i.bulan === b
+          );
+          if (!rec || rec.status === "belum") {
+            hasUnpaid = true;
+            break;
+          }
+        }
         if (!hasUnpaid) return false;
       }
 
@@ -62,7 +100,7 @@ export function IuranRekapTable() {
 
       return true;
     });
-  }, [wargaList, selectedBlok, filterStatus, searchQuery, iuranList, selectedYear]);
+  }, [wargaList, selectedBlok, filterStatus, searchQuery, iuranList, selectedYear, settings.tahun_aktif]);
 
   // Handle cell click
   const handleCellClick = (warga: Warga, bulan: number) => {
@@ -116,7 +154,10 @@ export function IuranRekapTable() {
     const rows = filteredWarga.map((w, idx) => {
       const monthValues = Array.from({ length: 12 }, (_, i) => {
         const rec = getDuesRecord(w.id, i + 1);
-        if (!rec) return "Belum";
+        if (!rec) {
+          if (w.status_iuran === "lansia" || w.status_iuran === "keringanan") return "Bebas Iuran";
+          return "Belum Bayar";
+        }
         if (rec.status === "lunas") return `Lunas (${rec.nominal})`;
         if (rec.status === "bebas") return "Bebas Iuran";
         return "Belum Bayar";
@@ -124,29 +165,17 @@ export function IuranRekapTable() {
 
       return [
         idx + 1,
-        `"${w.nama}"`,
+        w.nama,
         `'${w.nik}`,
-        w.blok || w.rt,
+        w.blok || w.rt || "",
         w.status_iuran,
         ...monthValues,
         calculateAnnualTotal(w.id),
       ];
     });
 
-    const csvContent =
-      "data:text/csv;charset=utf-8,\uFEFF" +
-      [headers.join(","), ...rows.map((e) => e.join(","))].join("\n");
-
-    const encodedUri = encodeURI(csvContent);
-    const link = document.createElement("a");
-    link.setAttribute("href", encodedUri);
-    link.setAttribute(
-      "download",
-      `Rekap_Iuran_Villa_Danupayan_Permai_${selectedYear}_${new Date().toISOString().split("T")[0]}.csv`
-    );
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+    const desaSlug = settings.nama_desa.replace(/\s+/g, "_");
+    downloadCSV(`Rekap_Iuran_${desaSlug}_${selectedYear}_${getLocalDateString()}.csv`, headers, rows);
   };
 
   return (
@@ -176,9 +205,15 @@ export function IuranRekapTable() {
                   onChange={(e) => setSelectedYear(Number(e.target.value))}
                   className="bg-transparent text-xs font-bold text-slate-800 dark:text-slate-200 focus:outline-none cursor-pointer"
                 >
-                  <option value={2025}>Tahun 2025</option>
-                  <option value={2026}>Tahun 2026</option>
-                  <option value={2027}>Tahun 2027</option>
+                  {availableYears.map((y) => (
+                    <option
+                      key={y}
+                      value={y}
+                      className="bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200"
+                    >
+                      Tahun {y}
+                    </option>
+                  ))}
                 </select>
               </div>
 
@@ -316,7 +351,10 @@ export function IuranRekapTable() {
                       const bulan = i + 1;
                       const record = getDuesRecord(warga.id, bulan);
                       const isLunas = record?.status === "lunas";
-                      const isBebas = record?.status === "bebas";
+                      const isBebas =
+                        record?.status === "bebas" ||
+                        ((!record || record.status === "belum") &&
+                          (warga.status_iuran === "lansia" || warga.status_iuran === "keringanan"));
 
                       return (
                         <td key={bulan} className="py-2 px-1 text-center">

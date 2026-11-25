@@ -2,6 +2,7 @@
 
 import React, { useState } from "react";
 import { useStore } from "@/lib/store";
+import { downloadCSV, getLocalDateString } from "@/lib/utils";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -40,26 +41,20 @@ export function WargaTable() {
     const rows = filtered.map((w, idx) => [
       idx + 1,
       `'${w.nik}`,
-      `"${w.nama}"`,
-      w.blok || w.rt,
+      w.nama,
+      w.blok || w.rt || "",
       `'${w.no_hp || "-"}`,
-      `"${w.alamat}"`,
+      w.alamat,
       w.status_kk,
       w.status_iuran,
-      `"${w.pekerjaan || "-"}"`,
+      w.pekerjaan || "-",
     ]);
 
-    const csvContent =
-      "data:text/csv;charset=utf-8,\uFEFF" +
-      [headers.join(","), ...rows.map((e) => e.join(","))].join("\n");
-
-    const encodedUri = encodeURI(csvContent);
-    const link = document.createElement("a");
-    link.setAttribute("href", encodedUri);
-    link.setAttribute("download", `Data_Warga_${settings.nama_desa.replace(/\s+/g, "_")}_${new Date().toISOString().split("T")[0]}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+    downloadCSV(
+      `Data_Warga_${settings.nama_desa.replace(/\s+/g, "_")}_${getLocalDateString()}.csv`,
+      headers,
+      rows
+    );
   };
 
   return (
@@ -199,12 +194,20 @@ export function WargaTable() {
                   </td>
                 </tr>
               ))}
+
+              {filtered.length === 0 && (
+                <tr>
+                  <td colSpan={7} className="py-12 text-center text-slate-400">
+                    Tidak ada data warga yang sesuai dengan filter.
+                  </td>
+                </tr>
+              )}
             </tbody>
           </table>
         </div>
       </Card>
 
-      <AddWargaModal isOpen={modalOpen} onClose={() => setModalOpen(false)} />
+      {modalOpen && <AddWargaModal isOpen={modalOpen} onClose={() => setModalOpen(false)} />}
     </div>
   );
 }

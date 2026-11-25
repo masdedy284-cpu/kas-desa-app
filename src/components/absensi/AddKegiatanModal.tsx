@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useStore } from "@/lib/store";
 import { KategoriKegiatan } from "@/lib/types";
+import { getLocalDateString } from "@/lib/utils";
 
 interface AddKegiatanModalProps {
   isOpen: boolean;
@@ -16,18 +17,12 @@ export function AddKegiatanModal({ isOpen, onClose }: AddKegiatanModalProps) {
   const { addKegiatan, settings } = useStore();
 
   const [nama, setNama] = useState("");
-  const [tanggal, setTanggal] = useState("");
+  const [tanggal, setTanggal] = useState(() => getLocalDateString());
   const [waktu, setWaktu] = useState("19:30 - 21:30 WIB");
-  const [lokasi, setLokasi] = useState("Balai Warga Villa Danupayan Permai");
+  const [lokasi, setLokasi] = useState(() => `Balai Warga ${settings.nama_desa}`);
   const [kategori, setKategori] = useState<KategoriKegiatan>("musyawarah");
   const [deskripsi, setDeskripsi] = useState("");
   const [penanggungJawab, setPenanggungJawab] = useState(settings.kepala_desa);
-
-  React.useEffect(() => {
-    if (isOpen) {
-      setTanggal(new Date().toISOString().split("T")[0]);
-    }
-  }, [isOpen]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -46,6 +41,7 @@ export function AddKegiatanModal({ isOpen, onClose }: AddKegiatanModalProps) {
 
     setNama("");
     setDeskripsi("");
+    setTanggal(getLocalDateString());
     onClose();
   };
 

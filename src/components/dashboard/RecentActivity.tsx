@@ -29,7 +29,7 @@ export function RecentActivity({
   const { transaksiList, kegiatanList, absensiList, wargaList } = useStore();
 
   const recentTx = [...transaksiList]
-    .sort((a, b) => new Date(b.tanggal).getTime() - new Date(a.tanggal).getTime())
+    .sort((a, b) => b.tanggal.localeCompare(a.tanggal))
     .slice(0, 5);
 
   const recentKegiatan = [...kegiatanList].slice(0, 3);
@@ -103,7 +103,7 @@ export function RecentActivity({
                       {formatRupiah(tx.nominal)}
                     </span>
                     <div className="text-[10px] text-slate-400">
-                      PJ: {tx.penanggung_jawab.split(" ")[0]}
+                      PJ: {(tx.penanggung_jawab || "Pengurus").split(" ")[0]}
                     </div>
                   </div>
                 </div>

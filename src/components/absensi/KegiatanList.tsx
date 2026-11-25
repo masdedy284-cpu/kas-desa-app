@@ -49,6 +49,10 @@ export function KegiatanList() {
         return { label: "Kerja Bakti", icon: HeartHandshake, color: "success" as const };
       case "ronda":
         return { label: "Ronda Malam", icon: Shield, color: "warning" as const };
+      case "posyandu":
+        return { label: "Posyandu & Kesehatan", icon: HeartHandshake, color: "info" as const };
+      case "keagamaan":
+        return { label: "Kegiatan Keagamaan", icon: Users, color: "secondary" as const };
       default:
         return { label: "Kegiatan Lingkungan", icon: Users, color: "secondary" as const };
     }
@@ -79,6 +83,9 @@ export function KegiatanList() {
               <option value="musyawarah">Musyawarah</option>
               <option value="gotong_royong">Gotong Royong</option>
               <option value="ronda">Ronda Poskamling</option>
+              <option value="posyandu">Posyandu & Kesehatan</option>
+              <option value="keagamaan">Kegiatan Keagamaan</option>
+              <option value="lainnya">Lainnya</option>
             </select>
 
             <Button
@@ -208,16 +215,20 @@ export function KegiatanList() {
         )}
       </div>
 
-      <PresensiModal
-        isOpen={presensiModalOpen}
-        onClose={() => setPresensiModalOpen(false)}
-        kegiatan={selectedKegiatan}
-      />
+      {presensiModalOpen && (
+        <PresensiModal
+          isOpen={presensiModalOpen}
+          onClose={() => setPresensiModalOpen(false)}
+          kegiatan={selectedKegiatan}
+        />
+      )}
 
-      <AddKegiatanModal
-        isOpen={addModalOpen}
-        onClose={() => setAddModalOpen(false)}
-      />
+      {addModalOpen && (
+        <AddKegiatanModal
+          isOpen={addModalOpen}
+          onClose={() => setAddModalOpen(false)}
+        />
+      )}
     </div>
   );
 }

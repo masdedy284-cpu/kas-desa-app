@@ -1,53 +1,87 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useMemo } from "react";
 import { useStore } from "@/lib/store";
-import { formatRupiah, formatDateIndo, formatMonthName } from "@/lib/utils";
+import {
+  formatRupiah,
+  formatDateIndo,
+  formatMonthName,
+  downloadCSV,
+  getLocalDateString,
+  parseDateParts,
+} from "@/lib/utils";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import {
   FileSpreadsheet,
   Printer,
   Download,
+  Calendar,
 } from "lucide-react";
 
 export function LaporanView() {
-  const { settings, transaksiList, wargaList, iuranList, totalKas, totalPemasukan, totalPengeluaran } = useStore();
-  const [selectedYear] = useState<number>(settings.tahun_aktif);
+  const { settings, transaksiList, wargaList, iuranList, totalKas } = useStore();
+  const [selectedYear, setSelectedYear] = useState<number>(settings.tahun_aktif);
+
+  const availableYears = useMemo(() => {
+    const years = new Set<number>();
+    const baseYear = settings.tahun_aktif || 2026;
+    const minYear = 2024;
+    const maxYear = Math.max(2035, baseYear + 10);
+
+    for (let y = minYear; y <= maxYear; y++) {
+      years.add(y);
+    }
+    iuranList.forEach((i) => {
+      if (i.tahun) years.add(i.tahun);
+    });
+    if (settings.tahun_aktif) years.add(settings.tahun_aktif);
+    if (selectedYear) years.add(selectedYear);
+
+    return Array.from(years).sort((a, b) => a - b);
+  }, [settings.tahun_aktif, selectedYear, iuranList]);
   const currentDateStr = React.useSyncExternalStore(
     () => () => {},
-    () => formatDateIndo(new Date().toISOString().split("T")[0]),
+    () => formatDateIndo(getLocalDateString()),
     () => ""
+  );
+
+  const yearTransaksi = useMemo(() => {
+    return transaksiList
+      .filter((t) => parseDateParts(t.tanggal)?.year === selectedYear)
+      .sort((a, b) => a.tanggal.localeCompare(b.tanggal));
+  }, [transaksiList, selectedYear]);
+
+  const yearPemasukan = useMemo(
+    () => yearTransaksi.filter((t) => t.tipe === "pemasukan").reduce((sum, t) => sum + t.nominal, 0),
+    [yearTransaksi]
+  );
+
+  const yearPengeluaran = useMemo(
+    () => yearTransaksi.filter((t) => t.tipe === "pengeluaran").reduce((sum, t) => sum + t.nominal, 0),
+    [yearTransaksi]
   );
 
   const handlePrint = () => {
     window.print();
   };
 
+  const desaSlug = settings.nama_desa.replace(/\s+/g, "_");
+
   const exportKasCSV = () => {
     const headers = ["No", "Tanggal", "Tipe", "Kategori", "Masuk (Rp)", "Keluar (Rp)", "Uraian", "Penanggung Jawab"];
-    const rows = transaksiList.map((t, idx) => [
+    const rows = yearTransaksi.map((t, idx) => [
       idx + 1,
       t.tanggal,
       t.tipe,
-      `"${t.kategori}"`,
+      t.kategori,
       t.tipe === "pemasukan" ? t.nominal : 0,
       t.tipe === "pengeluaran" ? t.nominal : 0,
-      `"${t.uraian.replace(/"/g, '""')}"`,
-      `"${t.penanggung_jawab}"`,
+      t.uraian,
+      t.penanggung_jawab,
     ]);
 
-    const csvContent =
-      "data:text/csv;charset=utf-8,\uFEFF" +
-      [headers.join(","), ...rows.map((e) => e.join(","))].join("\n");
-
-    const encodedUri = encodeURI(csvContent);
-    const link = document.createElement("a");
-    link.setAttribute("href", encodedUri);
-    link.setAttribute("download", `LPJ_Keuangan_Villa_Danupayan_Permai_${selectedYear}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+    downloadCSV(`LPJ_Keuangan_${desaSlug}_${selectedYear}.csv`, headers, rows);
   };
 
   const exportIuranCSV = () => {
@@ -65,27 +99,20 @@ export function LaporanView() {
         const rec = iuranList.find(
           (item) => item.warga_id === w.id && item.tahun === selectedYear && item.bulan === i + 1
         );
-        return rec?.status === "lunas" ? rec.nominal : rec?.status === "bebas" ? "Bebas" : 0;
+        if (rec) {
+          return rec.status === "lunas" ? rec.nominal : rec.status === "bebas" ? "Bebas" : 0;
+        }
+        return w.status_iuran === "lansia" || w.status_iuran === "keringanan" ? "Bebas" : 0;
       });
 
       const totalPaid = iuranList
         .filter((item) => item.warga_id === w.id && item.tahun === selectedYear && item.status === "lunas")
         .reduce((sum, item) => sum + item.nominal, 0);
 
-      return [idx + 1, `"${w.nama}"`, `'${w.nik}`, w.blok || w.rt, ...monthValues, totalPaid];
+      return [idx + 1, w.nama, `'${w.nik}`, w.blok || w.rt || "", ...monthValues, totalPaid];
     });
 
-    const csvContent =
-      "data:text/csv;charset=utf-8,\uFEFF" +
-      [headers.join(","), ...rows.map((e) => e.join(","))].join("\n");
-
-    const encodedUri = encodeURI(csvContent);
-    const link = document.createElement("a");
-    link.setAttribute("href", encodedUri);
-    link.setAttribute("download", `Rekap_Iuran_Villa_Danupayan_Permai_${selectedYear}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+    downloadCSV(`Rekap_Iuran_${desaSlug}_${selectedYear}.csv`, headers, rows);
   };
 
   return (
@@ -104,6 +131,26 @@ export function LaporanView() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {/* Year Selector */}
+            <div className="flex items-center gap-1 bg-slate-100 dark:bg-slate-800 px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700">
+              <Calendar className="h-3.5 w-3.5 text-slate-500" />
+              <select
+                value={selectedYear}
+                onChange={(e) => setSelectedYear(Number(e.target.value))}
+                className="bg-transparent text-xs font-bold text-slate-800 dark:text-slate-200 focus:outline-none cursor-pointer"
+              >
+                {availableYears.map((y) => (
+                  <option
+                    key={y}
+                    value={y}
+                    className="bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200"
+                  >
+                    Tahun {y}
+                  </option>
+                ))}
+              </select>
+            </div>
+
             <Button
               variant="outline"
               size="sm"
@@ -167,21 +214,21 @@ export function LaporanView() {
         </div>
 
         {/* Executive Summary Cards */}
-        <div className="grid grid-cols-3 gap-3 mb-6">
+        <div className="grid grid-cols-1 sm:grid-cols-3 print:grid-cols-3 gap-3 mb-6">
           <div className="border border-slate-300 rounded-lg p-3 text-center bg-slate-50">
             <span className="text-[11px] font-bold text-slate-600 uppercase">
-              Total Pemasukan Kas
+              Total Pemasukan ({selectedYear})
             </span>
             <div className="text-base font-black text-emerald-800 mt-1">
-              {formatRupiah(totalPemasukan)}
+              {formatRupiah(yearPemasukan)}
             </div>
           </div>
           <div className="border border-slate-300 rounded-lg p-3 text-center bg-slate-50">
             <span className="text-[11px] font-bold text-slate-600 uppercase">
-              Total Pengeluaran Kas
+              Total Pengeluaran ({selectedYear})
             </span>
             <div className="text-base font-black text-rose-800 mt-1">
-              {formatRupiah(totalPengeluaran)}
+              {formatRupiah(yearPengeluaran)}
             </div>
           </div>
           <div className="border border-slate-900 rounded-lg p-3 text-center bg-emerald-50">
@@ -197,7 +244,7 @@ export function LaporanView() {
         {/* Table 1: Rincian Transaksi Terakhir */}
         <div className="mb-6">
           <h4 className="text-xs font-bold uppercase tracking-wider text-slate-800 mb-2 border-l-4 border-slate-800 pl-2">
-            A. Mutasi Buku Kas Umum
+            A. Mutasi Buku Kas Umum ({selectedYear})
           </h4>
           <table className="w-full text-xs text-left border border-slate-300">
             <thead className="bg-slate-100 font-bold border-b border-slate-300">
@@ -211,7 +258,7 @@ export function LaporanView() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200">
-              {transaksiList.map((tx, idx) => (
+              {yearTransaksi.map((tx, idx) => (
                 <tr key={tx.id}>
                   <td className="p-2 text-center font-mono">{idx + 1}</td>
                   <td className="p-2 font-mono">{tx.tanggal}</td>
@@ -225,17 +272,24 @@ export function LaporanView() {
                   </td>
                 </tr>
               ))}
+              {yearTransaksi.length === 0 && (
+                <tr>
+                  <td colSpan={6} className="p-6 text-center text-slate-500">
+                    Belum ada transaksi kas pada tahun anggaran {selectedYear}.
+                  </td>
+                </tr>
+              )}
             </tbody>
             <tfoot className="bg-slate-100 font-bold border-t border-slate-300">
               <tr>
                 <td colSpan={4} className="p-2 text-center font-bold">
-                  TOTAL KESELURUHAN
+                  TOTAL TAHUN {selectedYear}
                 </td>
                 <td className="p-2 text-right text-emerald-800">
-                  {formatRupiah(totalPemasukan)}
+                  {formatRupiah(yearPemasukan)}
                 </td>
                 <td className="p-2 text-right text-rose-800">
-                  {formatRupiah(totalPengeluaran)}
+                  {formatRupiah(yearPengeluaran)}
                 </td>
               </tr>
             </tfoot>
@@ -244,7 +298,7 @@ export function LaporanView() {
 
         {/* Signatures Area */}
         <div className="mt-12 pt-6 border-t border-slate-300 text-xs text-slate-800">
-          <div className="flex justify-between text-center">
+          <div className="grid grid-cols-1 sm:grid-cols-3 print:grid-cols-3 gap-6 text-center justify-items-center">
             {/* Left: Bendahara */}
             <div className="w-52">
               <p>Dibuat Oleh,</p>

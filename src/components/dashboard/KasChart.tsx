@@ -3,7 +3,7 @@
 import React, { useSyncExternalStore } from "react";
 import { useStore } from "@/lib/store";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/card";
-import { formatRupiah, getShortMonthName } from "@/lib/utils";
+import { formatRupiah, getShortMonthName, parseDateParts } from "@/lib/utils";
 import {
   ResponsiveContainer,
   BarChart,
@@ -33,15 +33,15 @@ export function KasChart() {
 
     const pemasukan = transaksiList
       .filter((t) => {
-        const d = new Date(t.tanggal);
-        return t.tipe === "pemasukan" && d.getMonth() + 1 === month && d.getFullYear() === year;
+        const parts = parseDateParts(t.tanggal);
+        return t.tipe === "pemasukan" && parts?.month === month && parts?.year === year;
       })
       .reduce((sum, t) => sum + t.nominal, 0);
 
     const pengeluaran = transaksiList
       .filter((t) => {
-        const d = new Date(t.tanggal);
-        return t.tipe === "pengeluaran" && d.getMonth() + 1 === month && d.getFullYear() === year;
+        const parts = parseDateParts(t.tanggal);
+        return t.tipe === "pengeluaran" && parts?.month === month && parts?.year === year;
       })
       .reduce((sum, t) => sum + t.nominal, 0);
 
