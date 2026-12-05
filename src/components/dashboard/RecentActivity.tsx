@@ -2,6 +2,7 @@
 
 import React from "react";
 import { useStore } from "@/lib/store";
+import { useAuth } from "@/lib/auth-context";
 import { formatRupiah, formatDateIndo } from "@/lib/utils";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -27,6 +28,7 @@ export function RecentActivity({
   onOpenKegiatanModal,
 }: RecentActivityProps) {
   const { transaksiList, kegiatanList, absensiList, wargaList } = useStore();
+  const { canEdit } = useAuth();
 
   const recentTx = [...transaksiList]
     .sort((a, b) => b.tanggal.localeCompare(a.tanggal))
@@ -111,16 +113,18 @@ export function RecentActivity({
             })}
           </div>
 
-          <div className="mt-4 pt-3 border-t border-slate-100 dark:border-slate-800 flex justify-end">
-            <Button
-              variant="primary"
-              size="sm"
-              onClick={onOpenKasModal}
-              className="text-xs h-8"
-            >
-              + Catat Transaksi Baru
-            </Button>
-          </div>
+          {canEdit && (
+            <div className="mt-4 pt-3 border-t border-slate-100 dark:border-slate-800 flex justify-end">
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={onOpenKasModal}
+                className="text-xs h-8"
+              >
+                + Catat Transaksi Baru
+              </Button>
+            </div>
+          )}
         </CardContent>
       </Card>
 
@@ -201,16 +205,18 @@ export function RecentActivity({
             })}
           </div>
 
-          <div className="mt-4 pt-3 border-t border-slate-100 dark:border-slate-800 flex justify-end">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={onOpenKegiatanModal}
-              className="text-xs h-8"
-            >
-              + Buat Kegiatan Baru
-            </Button>
-          </div>
+          {canEdit && (
+            <div className="mt-4 pt-3 border-t border-slate-100 dark:border-slate-800 flex justify-end">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={onOpenKegiatanModal}
+                className="text-xs h-8"
+              >
+                + Buat Kegiatan Baru
+              </Button>
+            </div>
+          )}
         </CardContent>
       </Card>
     </div>

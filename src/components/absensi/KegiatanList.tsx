@@ -2,6 +2,7 @@
 
 import React, { useState } from "react";
 import { useStore } from "@/lib/store";
+import { useAuth } from "@/lib/auth-context";
 import { KegiatanDesa } from "@/lib/types";
 import { formatDateIndo } from "@/lib/utils";
 import { Card, CardContent } from "@/components/ui/card";
@@ -15,6 +16,7 @@ import {
   Clock,
   MapPin,
   Users,
+  Pencil,
   Trash2,
   UserCheck,
   Shield,
@@ -24,7 +26,9 @@ import {
 
 export function KegiatanList() {
   const { kegiatanList, absensiList, wargaList, deleteKegiatan } = useStore();
+  const { canEdit } = useAuth();
   const [addModalOpen, setAddModalOpen] = useState(false);
+  const [editingKegiatan, setEditingKegiatan] = useState<KegiatanDesa | null>(null);
   const [selectedKegiatan, setSelectedKegiatan] = useState<KegiatanDesa | null>(null);
   const [presensiModalOpen, setPresensiModalOpen] = useState(false);
   const [filterCategory, setFilterCategory] = useState<string>("ALL");
@@ -88,15 +92,17 @@ export function KegiatanList() {
               <option value="lainnya">Lainnya</option>
             </select>
 
-            <Button
-              variant="primary"
-              size="sm"
-              onClick={() => setAddModalOpen(true)}
-              className="text-xs h-9"
-            >
-              <Plus className="h-4 w-4 mr-1" />
-              Buat Agenda Baru
-            </Button>
+            {canEdit && (
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={() => setAddModalOpen(true)}
+                className="text-xs h-9"
+              >
+                <Plus className="h-4 w-4 mr-1" />
+                Buat Agenda Baru
+              </Button>
+            )}
           </div>
         </CardContent>
       </Card>
@@ -136,17 +142,28 @@ export function KegiatanList() {
                     </Badge>
                   </div>
 
-                  <button
-                    onClick={() => {
-                      if (confirm(`Hapus kegiatan "${kg.nama_kegiatan}"?`)) {
-                        deleteKegiatan(kg.id);
-                      }
-                    }}
-                    className="p-1 rounded text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40"
-                    title="Hapus Kegiatan"
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </button>
+                  {canEdit && (
+                    <div className="flex items-center gap-1">
+                      <button
+                        onClick={() => setEditingKegiatan(kg)}
+                        className="p-1 rounded text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/40"
+                        title="Edit Kegiatan"
+                      >
+                        <Pencil className="h-4 w-4" />
+                      </button>
+                      <button
+                        onClick={() => {
+                          if (confirm(`Hapus kegiatan "${kg.nama_kegiatan}"?`)) {
+                            deleteKegiatan(kg.id);
+                          }
+                        }}
+                        className="p-1 rounded text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40"
+                        title="Hapus Kegiatan"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </div>
+                  )}
                 </div>
 
                 <h4 className="font-bold text-base text-slate-900 dark:text-white mt-3 leading-snug">
@@ -200,7 +217,7 @@ export function KegiatanList() {
                     className="text-xs h-8"
                   >
                     <UserCheck className="h-3.5 w-3.5 mr-1.5" />
-                    Buka Lembar Presensi
+                    {canEdit ? "Buka Lembar Presensi" : "Lihat Daftar Presensi"}
                   </Button>
                 </div>
               </CardContent>
@@ -223,10 +240,14 @@ export function KegiatanList() {
         />
       )}
 
-      {addModalOpen && (
+      {canEdit && (addModalOpen || editingKegiatan) && (
         <AddKegiatanModal
-          isOpen={addModalOpen}
-          onClose={() => setAddModalOpen(false)}
+          isOpen={addModalOpen || Boolean(editingKegiatan)}
+          kegiatanToEdit={editingKegiatan}
+          onClose={() => {
+            setAddModalOpen(false);
+            setEditingKegiatan(null);
+          }}
         />
       )}
     </div>

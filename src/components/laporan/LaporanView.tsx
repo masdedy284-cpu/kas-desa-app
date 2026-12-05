@@ -193,7 +193,7 @@ export function LaporanView() {
             {settings.kecamatan.toUpperCase()}
           </h3>
           <h2 className="text-2xl font-black uppercase tracking-tight text-slate-950">
-            {settings.nama_desa.toUpperCase()} - {(settings.rw || "RW 01").toUpperCase()}
+            {settings.nama_desa.toUpperCase()}
           </h2>
           <p className="text-xs text-slate-600 mt-1 font-serif">
             Sekretariat: {settings.dusun}, {settings.nama_desa}, {settings.kecamatan}, {settings.kabupaten}, {settings.provinsi}
@@ -206,7 +206,7 @@ export function LaporanView() {
             LAPORAN PERTANGGUNGJAWABAN (LPJ) KAS SOSIAL WARGA
           </h3>
           <p className="text-xs text-slate-600 mt-1">
-            Nomor: 045 / LPJ-KS / {(settings.rw || "RW01").replace(/\s+/g, "")} / {selectedYear}
+            Nomor: 045 / LPJ-KS / {selectedYear}
           </p>
           <p className="text-xs text-slate-500">
             Tahun Anggaran {selectedYear} (Per {currentDateStr || "2026"})
@@ -311,7 +311,7 @@ export function LaporanView() {
             {/* Center: Sekretaris */}
             <div className="w-52">
               <p>Diperiksa Oleh,</p>
-              <p className="font-semibold">Sekretaris {settings.rw || "Lingkungan"}</p>
+              <p className="font-semibold">Sekretaris Lingkungan</p>
               <div className="h-20" />
               <p className="font-bold underline uppercase">{settings.sekretaris}</p>
               <p className="text-[10px] text-slate-500">Perangkat Lingkungan</p>

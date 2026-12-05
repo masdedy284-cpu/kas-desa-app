@@ -2,6 +2,8 @@
 
 import React, { useState, useMemo } from "react";
 import { useStore } from "@/lib/store";
+import { useAuth } from "@/lib/auth-context";
+import { TransaksiKas } from "@/lib/types";
 import { formatRupiah, formatDateIndo, downloadCSV, getLocalDateString } from "@/lib/utils";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -11,6 +13,7 @@ import { AddKasModal } from "./AddKasModal";
 import {
   Search,
   Plus,
+  Pencil,
   Trash2,
   FileSpreadsheet,
   Wallet,
@@ -18,7 +21,9 @@ import {
 
 export function KasTable() {
   const { transaksiList, deleteTransaksi, totalKas } = useStore();
+  const { canEdit } = useAuth();
   const [modalOpen, setModalOpen] = useState(false);
+  const [editingTx, setEditingTx] = useState<TransaksiKas | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [filterTipe, setFilterTipe] = useState<string>("ALL");
   const [filterKategori, setFilterKategori] = useState<string>("ALL");
@@ -91,15 +96,17 @@ export function KasTable() {
                 <FileSpreadsheet className="h-4 w-4 mr-1 text-emerald-600" />
                 Ekspor CSV
               </Button>
-              <Button
-                variant="primary"
-                size="sm"
-                onClick={() => setModalOpen(true)}
-                className="text-xs h-9"
-              >
-                <Plus className="h-4 w-4 mr-1" />
-                Catat Transaksi
-              </Button>
+              {canEdit && (
+                <Button
+                  variant="primary"
+                  size="sm"
+                  onClick={() => setModalOpen(true)}
+                  className="text-xs h-9"
+                >
+                  <Plus className="h-4 w-4 mr-1" />
+                  Catat Transaksi
+                </Button>
+              )}
             </div>
           </div>
 
@@ -159,7 +166,7 @@ export function KasTable() {
                 <th className="py-3 px-3 text-right text-rose-600 dark:text-rose-400 min-w-[120px]">
                   Keluar (-)
                 </th>
-                <th className="py-3 px-3 text-center w-16">Aksi</th>
+                {canEdit && <th className="py-3 px-3 text-center w-24">Aksi</th>}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -198,26 +205,37 @@ export function KasTable() {
                     <td className="py-3 px-3 text-right font-bold text-rose-600 dark:text-rose-400">
                       {!isIncome ? formatRupiah(tx.nominal) : "-"}
                     </td>
-                    <td className="py-3 px-3 text-center">
-                      <button
-                        onClick={() => {
-                          if (confirm(`Hapus transaksi "${tx.uraian}"?`)) {
-                            deleteTransaksi(tx.id);
-                          }
-                        }}
-                        className="p-1 rounded text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/50 transition-colors"
-                        title="Hapus Transaksi"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
-                    </td>
+                    {canEdit && (
+                      <td className="py-3 px-3 text-center">
+                        <div className="inline-flex items-center justify-center gap-1">
+                          <button
+                            onClick={() => setEditingTx(tx)}
+                            className="p-1 rounded text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/50 transition-colors"
+                            title="Edit Transaksi"
+                          >
+                            <Pencil className="h-4 w-4" />
+                          </button>
+                          <button
+                            onClick={() => {
+                              if (confirm(`Hapus transaksi "${tx.uraian}"?`)) {
+                                deleteTransaksi(tx.id);
+                              }
+                            }}
+                            className="p-1 rounded text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/50 transition-colors"
+                            title="Hapus Transaksi"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        </div>
+                      </td>
+                    )}
                   </tr>
                 );
               })}
 
               {filteredTransactions.length === 0 && (
                 <tr>
-                  <td colSpan={7} className="py-12 text-center text-slate-400">
+                  <td colSpan={canEdit ? 7 : 6} className="py-12 text-center text-slate-400">
                     Belum ada transaksi kas yang sesuai dengan pencarian.
                   </td>
                 </tr>
@@ -227,7 +245,16 @@ export function KasTable() {
         </div>
       </Card>
 
-      {modalOpen && <AddKasModal isOpen={modalOpen} onClose={() => setModalOpen(false)} />}
+      {canEdit && (modalOpen || editingTx) && (
+        <AddKasModal
+          isOpen={modalOpen || Boolean(editingTx)}
+          transaksiToEdit={editingTx}
+          onClose={() => {
+            setModalOpen(false);
+            setEditingTx(null);
+          }}
+        />
+      )}
     </div>
   );
 }

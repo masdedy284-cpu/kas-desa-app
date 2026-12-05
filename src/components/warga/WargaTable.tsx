@@ -2,7 +2,16 @@
 
 import React, { useState } from "react";
 import { useStore } from "@/lib/store";
-import { downloadCSV, getLocalDateString } from "@/lib/utils";
+import { useAuth } from "@/lib/auth-context";
+import { Warga } from "@/lib/types";
+import { downloadCSV, formatRupiah, getLocalDateString } from "@/lib/utils";
+import {
+  buildTagihanWaMessage,
+  buildWhatsAppUrl,
+  getMaxBulanTagihan,
+  getSavedWaPaymentNote,
+  getUnpaidMonthsForWarga,
+} from "@/lib/whatsapp";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -12,13 +21,17 @@ import {
   Users,
   Plus,
   Search,
+  Pencil,
   Trash2,
   FileSpreadsheet,
+  MessageCircle,
 } from "lucide-react";
 
 export function WargaTable() {
-  const { wargaList, deleteWarga, settings } = useStore();
+  const { wargaList, iuranList, deleteWarga, settings } = useStore();
+  const { canEdit } = useAuth();
   const [modalOpen, setModalOpen] = useState(false);
+  const [editingWarga, setEditingWarga] = useState<Warga | null>(null);
   const [search, setSearch] = useState("");
   const [filterBlok, setFilterBlok] = useState("ALL");
 
@@ -86,15 +99,17 @@ export function WargaTable() {
                 <FileSpreadsheet className="h-4 w-4 mr-1 text-emerald-600" />
                 Ekspor CSV
               </Button>
-              <Button
-                variant="primary"
-                size="sm"
-                onClick={() => setModalOpen(true)}
-                className="text-xs h-9"
-              >
-                <Plus className="h-4 w-4 mr-1" />
-                Tambah Warga
-              </Button>
+              {canEdit && (
+                <Button
+                  variant="primary"
+                  size="sm"
+                  onClick={() => setModalOpen(true)}
+                  className="text-xs h-9"
+                >
+                  <Plus className="h-4 w-4 mr-1" />
+                  Tambah Warga
+                </Button>
+              )}
             </div>
           </div>
 
@@ -136,7 +151,7 @@ export function WargaTable() {
                 <th className="py-3 px-4">Alamat Rumah</th>
                 <th className="py-3 px-3">No. HP / WA</th>
                 <th className="py-3 px-3 text-center">Status Iuran</th>
-                <th className="py-3 px-3 text-center w-16">Aksi</th>
+                {canEdit && <th className="py-3 px-3 text-center w-24">Aksi</th>}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -163,7 +178,43 @@ export function WargaTable() {
                     {w.alamat}
                   </td>
                   <td className="py-3 px-3 text-slate-600 dark:text-slate-300 font-mono">
-                    {w.no_hp || "-"}
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span>{w.no_hp || "-"}</span>
+                      {canEdit && (() => {
+                        const maxBulan = getMaxBulanTagihan(settings.tahun_aktif, settings.tahun_aktif);
+                        const unpaidItems = getUnpaidMonthsForWarga({
+                          warga: w,
+                          iuranList,
+                          tahun: settings.tahun_aktif,
+                          maxBulan,
+                          nominalDefault: settings.nominal_iuran_bulanan,
+                        });
+                        if (unpaidItems.length === 0) return null;
+                        const totalUnpaid = unpaidItems.reduce((sum, item) => sum + item.nominal, 0);
+                        const message = buildTagihanWaMessage({
+                          warga: w,
+                          unpaidItems,
+                          tahun: settings.tahun_aktif,
+                          settings,
+                          paymentNote: getSavedWaPaymentNote(),
+                        });
+                        const waUrl = buildWhatsAppUrl(w.no_hp, message);
+                        if (!waUrl) return null;
+
+                        return (
+                          <a
+                            href={waUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            title={`Tagih tunggakan ${unpaidItems.length} bulan (${formatRupiah(totalUnpaid)}) via WhatsApp`}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full font-sans text-[10px] font-semibold bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800/70 transition-colors"
+                          >
+                            <MessageCircle className="h-3 w-3" />
+                            <span>Tagih ({unpaidItems.length} bln)</span>
+                          </a>
+                        );
+                      })()}
+                    </div>
                   </td>
                   <td className="py-3 px-3 text-center">
                     <Badge
@@ -179,25 +230,36 @@ export function WargaTable() {
                       {w.status_iuran}
                     </Badge>
                   </td>
-                  <td className="py-3 px-3 text-center">
-                    <button
-                      onClick={() => {
-                        if (confirm(`Hapus data warga "${w.nama}"?`)) {
-                          deleteWarga(w.id);
-                        }
-                      }}
-                      className="p-1 rounded text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40"
-                      title="Hapus Data"
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </button>
-                  </td>
+                  {canEdit && (
+                    <td className="py-3 px-3 text-center">
+                      <div className="inline-flex items-center justify-center gap-1">
+                        <button
+                          onClick={() => setEditingWarga(w)}
+                          className="p-1 rounded text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/40"
+                          title="Edit Data Warga"
+                        >
+                          <Pencil className="h-4 w-4" />
+                        </button>
+                        <button
+                          onClick={() => {
+                            if (confirm(`Hapus data warga "${w.nama}"?`)) {
+                              deleteWarga(w.id);
+                            }
+                          }}
+                          className="p-1 rounded text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40"
+                          title="Hapus Data"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </div>
+                    </td>
+                  )}
                 </tr>
               ))}
 
               {filtered.length === 0 && (
                 <tr>
-                  <td colSpan={7} className="py-12 text-center text-slate-400">
+                  <td colSpan={canEdit ? 7 : 6} className="py-12 text-center text-slate-400">
                     Tidak ada data warga yang sesuai dengan filter.
                   </td>
                 </tr>
@@ -207,7 +269,16 @@ export function WargaTable() {
         </div>
       </Card>
 
-      {modalOpen && <AddWargaModal isOpen={modalOpen} onClose={() => setModalOpen(false)} />}
+      {canEdit && (modalOpen || editingWarga) && (
+        <AddWargaModal
+          isOpen={modalOpen || Boolean(editingWarga)}
+          wargaToEdit={editingWarga}
+          onClose={() => {
+            setModalOpen(false);
+            setEditingWarga(null);
+          }}
+        />
+      )}
     </div>
   );
 }

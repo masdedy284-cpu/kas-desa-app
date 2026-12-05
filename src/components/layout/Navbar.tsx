@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import { ThemeToggle } from "./ThemeToggle";
 import { useStore } from "@/lib/store";
+import { useAuth } from "@/lib/auth-context";
 import {
   Building2,
   RefreshCw,
@@ -12,6 +13,9 @@ import {
   FileSpreadsheet,
   Users,
   LayoutDashboard,
+  LogOut,
+  ShieldCheck,
+  Eye,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
@@ -23,7 +27,14 @@ interface NavbarProps {
 
 export function Navbar({ activeTab, setActiveTab, onOpenSettings }: NavbarProps) {
   const { settings, isSupabaseOnline, isSyncing, syncWithSupabase } = useStore();
+  const { canEdit, logout } = useAuth();
   const [syncFeedback, setSyncFeedback] = useState<string | null>(null);
+  const [loggingOut, setLoggingOut] = useState(false);
+
+  const handleLogout = async () => {
+    setLoggingOut(true);
+    await logout();
+  };
 
   const handleSync = async () => {
     const res = await syncWithSupabase();
@@ -83,23 +94,53 @@ export function Navbar({ activeTab, setActiveTab, onOpenSettings }: NavbarProps)
             })}
           </nav>
 
-          {/* Right Action Icons: Supabase Status, Theme Toggle, Config */}
-          <div className="flex items-center gap-2.5">
-            {/* Supabase Status Pill */}
-            <button
-              onClick={onOpenSettings}
-              className="flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors"
-              title="Klik untuk konfigurasi database Supabase"
+          {/* Right Action Icons: Role Badge, Supabase Status, Theme Toggle, Config, Logout */}
+          <div className="flex items-center gap-2">
+            {/* Active Role Badge */}
+            <div
+              className={`hidden md:flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold border ${
+                canEdit
+                  ? "bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800"
+                  : "bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 border-blue-200 dark:border-blue-800"
+              }`}
+              title={canEdit ? "Bendahara: Akses Lihat & Edit" : "Warga: Mode Hanya Lihat"}
             >
-              <div
-                className={`h-2 w-2 rounded-full ${
-                  isSupabaseOnline ? "bg-emerald-500 animate-pulse" : "bg-blue-500"
-                }`}
-              />
-              <span className="hidden sm:inline text-slate-600 dark:text-slate-300 text-[11px]">
-                {isSupabaseOnline ? "Supabase Cloud" : "Mode Standalone (Lokal)"}
-              </span>
-            </button>
+              {canEdit ? (
+                <ShieldCheck className="h-3.5 w-3.5" />
+              ) : (
+                <Eye className="h-3.5 w-3.5" />
+              )}
+              <span>{canEdit ? "Bendahara" : "Warga (Lihat)"}</span>
+            </div>
+
+            {/* Supabase Status Pill */}
+            {canEdit ? (
+              <button
+                onClick={onOpenSettings}
+                className="flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors"
+                title="Klik untuk konfigurasi database Supabase"
+              >
+                <div
+                  className={`h-2 w-2 rounded-full ${
+                    isSupabaseOnline ? "bg-emerald-500 animate-pulse" : "bg-blue-500"
+                  }`}
+                />
+                <span className="hidden sm:inline text-slate-600 dark:text-slate-300 text-[11px]">
+                  {isSupabaseOnline ? "Supabase Cloud" : "Mode Standalone (Lokal)"}
+                </span>
+              </button>
+            ) : (
+              <div className="hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60">
+                <div
+                  className={`h-2 w-2 rounded-full ${
+                    isSupabaseOnline ? "bg-emerald-500 animate-pulse" : "bg-blue-500"
+                  }`}
+                />
+                <span className="text-slate-600 dark:text-slate-300 text-[11px]">
+                  {isSupabaseOnline ? "Supabase Cloud" : "Mode Lokal"}
+                </span>
+              </div>
+            )}
 
             {/* Quick sync button if Supabase is connected */}
             {isSupabaseOnline && (
@@ -118,15 +159,30 @@ export function Navbar({ activeTab, setActiveTab, onOpenSettings }: NavbarProps)
             {/* Theme Toggle */}
             <ThemeToggle />
 
-            {/* Settings button */}
+            {/* Settings button (Bendahara only) */}
+            {canEdit && (
+              <Button
+                variant="outline"
+                size="icon"
+                onClick={onOpenSettings}
+                className="h-9 w-9 rounded-lg"
+                title="Pengaturan Desa & Database"
+              >
+                <SlidersHorizontal className="h-4 w-4" />
+              </Button>
+            )}
+
+            {/* Logout button */}
             <Button
               variant="outline"
-              size="icon"
-              onClick={onOpenSettings}
-              className="h-9 w-9 rounded-lg"
-              title="Pengaturan Desa & Database"
+              size="sm"
+              onClick={handleLogout}
+              disabled={loggingOut}
+              className="h-9 px-2.5 sm:px-3 rounded-lg text-xs text-rose-600 dark:text-rose-400 border-rose-200 dark:border-rose-900/60 hover:bg-rose-50 dark:hover:bg-rose-950/40"
+              title="Keluar dari akun"
             >
-              <SlidersHorizontal className="h-4 w-4" />
+              <LogOut className="h-3.5 w-3.5 sm:mr-1.5" />
+              <span className="hidden sm:inline">{loggingOut ? "Keluar..." : "Keluar"}</span>
             </Button>
           </div>
         </div>

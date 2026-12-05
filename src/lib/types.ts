@@ -1,3 +1,11 @@
+export type UserRole = "bendahara" | "warga";
+
+export interface AuthUser {
+  username: string;
+  role: UserRole;
+  displayName: string;
+}
+
 export type StatusIuranWarga = "aktif" | "keringanan" | "pindah" | "lansia";
 
 export interface Warga {
@@ -6,7 +14,6 @@ export interface Warga {
   nama: string;
   blok: string;
   rt?: string; // backwards compatibility alias for blok
-  rw?: string;
   no_hp: string;
   alamat: string;
   status_kk: "Kepala Keluarga" | "Anggota Keluarga";
@@ -75,7 +82,6 @@ export interface AbsensiRecord {
 export interface DesaSettings {
   nama_desa: string;
   dusun: string;
-  rw?: string;
   blok_list: string[];
   rt_list: string[]; // alias
   kecamatan: string;

@@ -7,7 +7,16 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Warga, IuranBulanan, StatusPembayaran, MetodePembayaran } from "@/lib/types";
 import { useStore } from "@/lib/store";
+import { useAuth } from "@/lib/auth-context";
 import { formatRupiah, formatMonthName, formatDateIndo, getLocalDateString } from "@/lib/utils";
+import {
+  buildTagihanWaMessage,
+  buildWhatsAppUrl,
+  getMaxBulanTagihan,
+  getSavedWaPaymentNote,
+  getUnpaidMonthsForWarga,
+  normalizePhoneToWa,
+} from "@/lib/whatsapp";
 import {
   CheckCircle2,
   XCircle,
@@ -16,6 +25,7 @@ import {
   QrCode,
   Banknote,
   Receipt,
+  MessageCircle,
 } from "lucide-react";
 
 interface PaymentModalProps {
@@ -35,6 +45,7 @@ interface PaymentModalContentProps {
 
 function PaymentModalContent({ onClose, warga, bulan, tahun }: PaymentModalContentProps) {
   const { iuranList, updateIuranStatus, settings } = useStore();
+  const { canEdit } = useAuth();
 
   const record: IuranBulanan | undefined = iuranList.find(
     (i) => i.warga_id === warga.id && i.tahun === tahun && i.bulan === bulan
@@ -43,7 +54,7 @@ function PaymentModalContent({ onClose, warga, bulan, tahun }: PaymentModalConte
   const [status, setStatus] = useState<StatusPembayaran>(() => {
     if (record?.status) return record.status;
     if (warga.status_iuran === "lansia" || warga.status_iuran === "keringanan") return "bebas";
-    return "lunas";
+    return canEdit ? "lunas" : "belum";
   });
   const [nominal, setNominal] = useState<number>(() => record?.nominal || settings.nominal_iuran_bulanan);
   const [metodeBayar, setMetodeBayar] = useState<MetodePembayaran>(() => record?.metode_bayar || "tunai");
@@ -53,6 +64,7 @@ function PaymentModalContent({ onClose, warga, bulan, tahun }: PaymentModalConte
   const [catatan, setCatatan] = useState<string>(() => record?.catatan || "");
 
   const handleSave = () => {
+    if (!canEdit) return;
     const validNominal = status === "lunas" ? Math.max(0, Number(nominal) || 0) : Number(nominal) || settings.nominal_iuran_bulanan;
     if (status === "lunas" && validNominal <= 0) return;
 
@@ -73,7 +85,38 @@ function PaymentModalContent({ onClose, warga, bulan, tahun }: PaymentModalConte
     window.print();
   };
 
+  const handleTagihWa = () => {
+    const maxBulan = getMaxBulanTagihan(tahun, settings.tahun_aktif);
+    const unpaidItems = getUnpaidMonthsForWarga({
+      warga,
+      iuranList,
+      tahun,
+      maxBulan: Math.max(maxBulan, bulan),
+      nominalDefault: settings.nominal_iuran_bulanan,
+    });
+
+    const itemsToBill =
+      unpaidItems.length > 0
+        ? unpaidItems
+        : [{ bulan, nominal: Number(nominal) || settings.nominal_iuran_bulanan }];
+
+    const message = buildTagihanWaMessage({
+      warga,
+      unpaidItems: itemsToBill,
+      tahun,
+      settings,
+      paymentNote: getSavedWaPaymentNote(),
+    });
+    const url = buildWhatsAppUrl(warga.no_hp, message);
+    if (!url) {
+      alert(`Nomor HP / WA untuk "${warga.nama}" belum diisi atau formatnya tidak valid.`);
+      return;
+    }
+    window.open(url, "_blank", "noopener,noreferrer");
+  };
+
   const isLunas = status === "lunas";
+  const hasValidWaPhone = Boolean(normalizePhoneToWa(warga.no_hp));
 
   return (
     <div className="space-y-4">
@@ -109,6 +152,13 @@ function PaymentModalContent({ onClose, warga, bulan, tahun }: PaymentModalConte
           </Badge>
         </div>
 
+        {/* Read-only notice for Warga */}
+        {!canEdit && (
+          <div className="p-2.5 rounded-lg bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800 text-[11px] font-medium text-blue-700 dark:text-blue-300">
+            Mode Lihat Saja: Anda login sebagai Warga sehingga tidak dapat mengubah status pembayaran.
+          </div>
+        )}
+
         {/* Status Toggle Buttons */}
         <div>
           <label className="text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5 block">
@@ -117,11 +167,12 @@ function PaymentModalContent({ onClose, warga, bulan, tahun }: PaymentModalConte
           <div className="grid grid-cols-3 gap-2">
             <button
               type="button"
-              onClick={() => setStatus("lunas")}
-              className={`flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs font-bold border transition-all ${
+              disabled={!canEdit}
+              onClick={() => canEdit && setStatus("lunas")}
+              className={`flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs font-bold border transition-all disabled:cursor-default ${
                 status === "lunas"
                   ? "bg-emerald-600 text-white border-emerald-600 shadow-sm"
-                  : "bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-50"
+                  : "bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-50 disabled:opacity-60"
               }`}
             >
               <CheckCircle2 className="h-4 w-4" />
@@ -129,11 +180,12 @@ function PaymentModalContent({ onClose, warga, bulan, tahun }: PaymentModalConte
             </button>
             <button
               type="button"
-              onClick={() => setStatus("belum")}
-              className={`flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs font-bold border transition-all ${
+              disabled={!canEdit}
+              onClick={() => canEdit && setStatus("belum")}
+              className={`flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs font-bold border transition-all disabled:cursor-default ${
                 status === "belum"
                   ? "bg-amber-600 text-white border-amber-600 shadow-sm"
-                  : "bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-50"
+                  : "bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-50 disabled:opacity-60"
               }`}
             >
               <XCircle className="h-4 w-4" />
@@ -141,11 +193,12 @@ function PaymentModalContent({ onClose, warga, bulan, tahun }: PaymentModalConte
             </button>
             <button
               type="button"
-              onClick={() => setStatus("bebas")}
-              className={`flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs font-bold border transition-all ${
+              disabled={!canEdit}
+              onClick={() => canEdit && setStatus("bebas")}
+              className={`flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs font-bold border transition-all disabled:cursor-default ${
                 status === "bebas"
                   ? "bg-blue-600 text-white border-blue-600 shadow-sm"
-                  : "bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-50"
+                  : "bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-50 disabled:opacity-60"
               }`}
             >
               Bebas Iuran
@@ -163,6 +216,7 @@ function PaymentModalContent({ onClose, warga, bulan, tahun }: PaymentModalConte
                 </label>
                 <Input
                   type="number"
+                  disabled={!canEdit}
                   value={nominal}
                   onChange={(e) => setNominal(Number(e.target.value))}
                   placeholder={String(settings.nominal_iuran_bulanan)}
@@ -176,6 +230,7 @@ function PaymentModalContent({ onClose, warga, bulan, tahun }: PaymentModalConte
                 </label>
                 <Input
                   type="date"
+                  disabled={!canEdit}
                   value={tanggalBayar}
                   onChange={(e) => setTanggalBayar(e.target.value)}
                 />
@@ -190,11 +245,12 @@ function PaymentModalContent({ onClose, warga, bulan, tahun }: PaymentModalConte
               <div className="grid grid-cols-3 gap-2">
                 <button
                   type="button"
-                  onClick={() => setMetodeBayar("tunai")}
-                  className={`flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-lg text-xs font-semibold border transition-all ${
+                  disabled={!canEdit}
+                  onClick={() => canEdit && setMetodeBayar("tunai")}
+                  className={`flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-lg text-xs font-semibold border transition-all disabled:cursor-default ${
                     metodeBayar === "tunai"
                       ? "bg-slate-900 text-white dark:bg-emerald-600 border-transparent shadow-xs"
-                      : "bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700"
+                      : "bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 disabled:opacity-60"
                   }`}
                 >
                   <Banknote className="h-3.5 w-3.5" />
@@ -202,11 +258,12 @@ function PaymentModalContent({ onClose, warga, bulan, tahun }: PaymentModalConte
                 </button>
                 <button
                   type="button"
-                  onClick={() => setMetodeBayar("transfer")}
-                  className={`flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-lg text-xs font-semibold border transition-all ${
+                  disabled={!canEdit}
+                  onClick={() => canEdit && setMetodeBayar("transfer")}
+                  className={`flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-lg text-xs font-semibold border transition-all disabled:cursor-default ${
                     metodeBayar === "transfer"
                       ? "bg-slate-900 text-white dark:bg-emerald-600 border-transparent shadow-xs"
-                      : "bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700"
+                      : "bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 disabled:opacity-60"
                   }`}
                 >
                   <CreditCard className="h-3.5 w-3.5" />
@@ -214,11 +271,12 @@ function PaymentModalContent({ onClose, warga, bulan, tahun }: PaymentModalConte
                 </button>
                 <button
                   type="button"
-                  onClick={() => setMetodeBayar("qris")}
-                  className={`flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-lg text-xs font-semibold border transition-all ${
+                  disabled={!canEdit}
+                  onClick={() => canEdit && setMetodeBayar("qris")}
+                  className={`flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-lg text-xs font-semibold border transition-all disabled:cursor-default ${
                     metodeBayar === "qris"
                       ? "bg-slate-900 text-white dark:bg-emerald-600 border-transparent shadow-xs"
-                      : "bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700"
+                      : "bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 disabled:opacity-60"
                   }`}
                 >
                   <QrCode className="h-3.5 w-3.5" />
@@ -233,7 +291,8 @@ function PaymentModalContent({ onClose, warga, bulan, tahun }: PaymentModalConte
               </label>
               <Input
                 type="text"
-                placeholder="Contoh: Dititipkan melalui Pak RT 01"
+                disabled={!canEdit}
+                placeholder={canEdit ? "Contoh: Dititipkan melalui Pak RT 01" : "Tidak ada catatan"}
                 value={catatan}
                 onChange={(e) => setCatatan(e.target.value)}
               />
@@ -268,13 +327,37 @@ function PaymentModalContent({ onClose, warga, bulan, tahun }: PaymentModalConte
         )}
 
         {/* Action Buttons */}
-        <div className="flex items-center justify-end gap-2 pt-4 border-t border-slate-100 dark:border-slate-800">
-          <Button variant="outline" size="sm" onClick={onClose}>
-            Batal
-          </Button>
-          <Button variant="primary" size="sm" onClick={handleSave}>
-            Simpan Perubahan
-          </Button>
+        <div className="flex items-center justify-between gap-2 pt-4 border-t border-slate-100 dark:border-slate-800">
+          <div>
+            {canEdit && status === "belum" && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={!hasValidWaPhone}
+                onClick={handleTagihWa}
+                title={
+                  hasValidWaPhone
+                    ? "Kirim pesan tagihan WhatsApp otomatis ke warga ini"
+                    : "Nomor HP/WA warga belum valid"
+                }
+                className="text-xs border-emerald-600/40 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/40"
+              >
+                <MessageCircle className="h-3.5 w-3.5 mr-1.5 text-emerald-600" />
+                Tagih via WA
+              </Button>
+            )}
+          </div>
+          <div className="flex items-center gap-2">
+            <Button variant="outline" size="sm" onClick={onClose}>
+              {canEdit ? "Batal" : "Tutup"}
+            </Button>
+            {canEdit && (
+              <Button variant="primary" size="sm" onClick={handleSave}>
+                Simpan Perubahan
+              </Button>
+            )}
+          </div>
         </div>
       </div>
   );
@@ -287,6 +370,7 @@ export function PaymentModal({
   bulan,
   tahun,
 }: PaymentModalProps) {
+  const { canEdit } = useAuth();
   if (!isOpen || !warga) return null;
 
   return (
@@ -296,7 +380,7 @@ export function PaymentModal({
       title={
         <div className="flex items-center gap-2">
           <Receipt className="h-5 w-5 text-emerald-600" />
-          <span>Konfirmasi Iuran Warga</span>
+          <span>{canEdit ? "Konfirmasi Iuran Warga" : "Detail Iuran Warga"}</span>
         </div>
       }
       description={`Periode ${formatMonthName(bulan - 1)} ${tahun}`}

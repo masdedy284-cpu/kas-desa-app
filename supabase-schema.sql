@@ -10,7 +10,6 @@ CREATE TABLE IF NOT EXISTS warga (
     nama VARCHAR(150) NOT NULL,
     blok VARCHAR(50) DEFAULT 'Blok A1',
     rt VARCHAR(50) NOT NULL DEFAULT 'Blok A1',
-    rw VARCHAR(50) NOT NULL DEFAULT 'RW 01',
     no_hp VARCHAR(25),
     alamat TEXT,
     status_kk VARCHAR(30) DEFAULT 'Kepala Keluarga',
@@ -81,7 +80,6 @@ CREATE TABLE IF NOT EXISTS pengaturan_desa (
     id INTEGER PRIMARY KEY DEFAULT 1,
     nama_desa VARCHAR(150) NOT NULL DEFAULT 'Villa Danupayan Permai',
     dusun VARCHAR(100) DEFAULT 'Villa Danupayan Permai',
-    rw VARCHAR(20) DEFAULT 'RW 01',
     kecamatan VARCHAR(100) DEFAULT 'Kecamatan Bulu',
     kabupaten VARCHAR(100) DEFAULT 'Kabupaten Temanggung',
     provinsi VARCHAR(100) DEFAULT 'Jawa Tengah',
@@ -94,8 +92,8 @@ CREATE TABLE IF NOT EXISTS pengaturan_desa (
 );
 
 -- Insert row default pengaturan desa jika belum ada
-INSERT INTO pengaturan_desa (id, nama_desa, dusun, rw, kecamatan, kabupaten, provinsi, kepala_desa, bendahara, sekretaris, nominal_iuran_bulanan, tahun_aktif)
-VALUES (1, 'Villa Danupayan Permai', 'Villa Danupayan Permai', 'RW 01', 'Kecamatan Bulu', 'Kabupaten Temanggung', 'Jawa Tengah', 'Drs. H. Mulyono', 'Ahmad Fauzi, S.E.', 'Dian Wahyuni, S.Kom', 35000, 2026)
+INSERT INTO pengaturan_desa (id, nama_desa, dusun, kecamatan, kabupaten, provinsi, kepala_desa, bendahara, sekretaris, nominal_iuran_bulanan, tahun_aktif)
+VALUES (1, 'Villa Danupayan Permai', 'Villa Danupayan Permai', 'Kecamatan Bulu', 'Kabupaten Temanggung', 'Jawa Tengah', 'Drs. H. Mulyono', 'Ahmad Fauzi, S.E.', 'Dian Wahyuni, S.Kom', 35000, 2026)
 ON CONFLICT (id) DO NOTHING;
 
 -- Enable Row Level Security (RLS)
@@ -106,36 +104,42 @@ ALTER TABLE kegiatan_desa ENABLE ROW LEVEL SECURITY;
 ALTER TABLE absensi_kegiatan ENABLE ROW LEVEL SECURITY;
 ALTER TABLE pengaturan_desa ENABLE ROW LEVEL SECURITY;
 
--- Kebijakan Akses (Public Read & Write agar web app Next.js dapat membaca & mengupdate data secara real-time)
+-- Kebijakan Akses RLS (Read-Only untuk anon/browser; penulisan hanya melalui API server Next.js memakai service_role)
 DROP POLICY IF EXISTS "Public Read warga" ON warga;
 DROP POLICY IF EXISTS "Public Insert/Update warga" ON warga;
 DROP POLICY IF EXISTS "Public All warga" ON warga;
-CREATE POLICY "Public All warga" ON warga FOR ALL USING (true) WITH CHECK (true);
+DROP POLICY IF EXISTS "Public Read Only warga" ON warga;
+CREATE POLICY "Public Read Only warga" ON warga FOR SELECT USING (true);
 
 DROP POLICY IF EXISTS "Public Read iuran_bulanan" ON iuran_bulanan;
 DROP POLICY IF EXISTS "Public Insert/Update iuran_bulanan" ON iuran_bulanan;
 DROP POLICY IF EXISTS "Public All iuran_bulanan" ON iuran_bulanan;
-CREATE POLICY "Public All iuran_bulanan" ON iuran_bulanan FOR ALL USING (true) WITH CHECK (true);
+DROP POLICY IF EXISTS "Public Read Only iuran_bulanan" ON iuran_bulanan;
+CREATE POLICY "Public Read Only iuran_bulanan" ON iuran_bulanan FOR SELECT USING (true);
 
 DROP POLICY IF EXISTS "Public Read transaksi_kas" ON transaksi_kas;
 DROP POLICY IF EXISTS "Public Insert/Update transaksi_kas" ON transaksi_kas;
 DROP POLICY IF EXISTS "Public All transaksi_kas" ON transaksi_kas;
-CREATE POLICY "Public All transaksi_kas" ON transaksi_kas FOR ALL USING (true) WITH CHECK (true);
+DROP POLICY IF EXISTS "Public Read Only transaksi_kas" ON transaksi_kas;
+CREATE POLICY "Public Read Only transaksi_kas" ON transaksi_kas FOR SELECT USING (true);
 
 DROP POLICY IF EXISTS "Public Read kegiatan_desa" ON kegiatan_desa;
 DROP POLICY IF EXISTS "Public Insert/Update kegiatan_desa" ON kegiatan_desa;
 DROP POLICY IF EXISTS "Public All kegiatan_desa" ON kegiatan_desa;
-CREATE POLICY "Public All kegiatan_desa" ON kegiatan_desa FOR ALL USING (true) WITH CHECK (true);
+DROP POLICY IF EXISTS "Public Read Only kegiatan_desa" ON kegiatan_desa;
+CREATE POLICY "Public Read Only kegiatan_desa" ON kegiatan_desa FOR SELECT USING (true);
 
 DROP POLICY IF EXISTS "Public Read absensi_kegiatan" ON absensi_kegiatan;
 DROP POLICY IF EXISTS "Public Insert/Update absensi_kegiatan" ON absensi_kegiatan;
 DROP POLICY IF EXISTS "Public All absensi_kegiatan" ON absensi_kegiatan;
-CREATE POLICY "Public All absensi_kegiatan" ON absensi_kegiatan FOR ALL USING (true) WITH CHECK (true);
+DROP POLICY IF EXISTS "Public Read Only absensi_kegiatan" ON absensi_kegiatan;
+CREATE POLICY "Public Read Only absensi_kegiatan" ON absensi_kegiatan FOR SELECT USING (true);
 
 DROP POLICY IF EXISTS "Public Read pengaturan_desa" ON pengaturan_desa;
 DROP POLICY IF EXISTS "Public Insert/Update pengaturan_desa" ON pengaturan_desa;
 DROP POLICY IF EXISTS "Public All pengaturan_desa" ON pengaturan_desa;
-CREATE POLICY "Public All pengaturan_desa" ON pengaturan_desa FOR ALL USING (true) WITH CHECK (true);
+DROP POLICY IF EXISTS "Public Read Only pengaturan_desa" ON pengaturan_desa;
+CREATE POLICY "Public Read Only pengaturan_desa" ON pengaturan_desa FOR SELECT USING (true);
 
 -- Indexes untuk akselerasi query matriks iuran dan rekap absensi
 CREATE INDEX IF NOT EXISTS idx_iuran_tahun_bulan ON iuran_bulanan(tahun, bulan);
@@ -143,14 +147,13 @@ CREATE INDEX IF NOT EXISTS idx_iuran_warga_id ON iuran_bulanan(warga_id);
 CREATE INDEX IF NOT EXISTS idx_transaksi_tanggal ON transaksi_kas(tanggal);
 CREATE INDEX IF NOT EXISTS idx_absensi_kegiatan_id ON absensi_kegiatan(kegiatan_id);
 
--- Berikan hak akses tabel ke role anon dan authenticated (PostgREST API Supabase)
+-- Batasi hak akses role anon & authenticated hanya SELECT (penulisan hanya via service_role di server Next.js)
 GRANT USAGE ON SCHEMA public TO anon, authenticated;
-GRANT ALL ON ALL TABLES IN SCHEMA public TO anon, authenticated;
-GRANT ALL ON ALL SEQUENCES IN SCHEMA public TO anon, authenticated;
-GRANT ALL ON ALL ROUTINES IN SCHEMA public TO anon, authenticated;
-ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO anon, authenticated;
-ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON SEQUENCES TO anon, authenticated;
-ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON ROUTINES TO anon, authenticated;
+REVOKE ALL ON ALL TABLES IN SCHEMA public FROM anon, authenticated;
+REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM anon, authenticated;
+GRANT SELECT ON ALL TABLES IN SCHEMA public TO anon, authenticated;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON TABLES FROM anon, authenticated;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO anon, authenticated;
 
 -- Aktifkan Supabase Realtime Replication agar perubahan data otomatis sinkron ke perangkat lain secara live
 DO $$

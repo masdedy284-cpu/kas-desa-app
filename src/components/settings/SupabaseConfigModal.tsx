@@ -43,7 +43,6 @@ export function SupabaseConfigModal({ isOpen, onClose }: SupabaseConfigModalProp
   const [sekretaris, setSekretaris] = useState(settings.sekretaris);
   const [nominalIuran, setNominalIuran] = useState(settings.nominal_iuran_bulanan);
   const [tahunAktif, setTahunAktif] = useState(settings.tahun_aktif);
-  const [rw, setRw] = useState(settings.rw || "RW 01");
 
   const handleSaveSettings = (e: React.FormEvent) => {
     e.preventDefault();
@@ -56,7 +55,6 @@ export function SupabaseConfigModal({ isOpen, onClose }: SupabaseConfigModalProp
       sekretaris: sekretaris.trim() || settings.sekretaris,
       nominal_iuran_bulanan: validNominal,
       tahun_aktif: validTahun,
-      rw: rw.trim() || "RW 01",
     });
     setSaveSuccess(true);
     setTimeout(() => setSaveSuccess(false), 3000);
@@ -71,7 +69,6 @@ CREATE TABLE IF NOT EXISTS warga (
     nama VARCHAR(150) NOT NULL,
     blok VARCHAR(50) DEFAULT 'Blok A1',
     rt VARCHAR(50) NOT NULL DEFAULT 'Blok A1',
-    rw VARCHAR(50) NOT NULL DEFAULT 'RW 01',
     no_hp VARCHAR(25),
     alamat TEXT,
     status_kk VARCHAR(30) DEFAULT 'Kepala Keluarga',
@@ -137,7 +134,6 @@ CREATE TABLE IF NOT EXISTS pengaturan_desa (
     id INTEGER PRIMARY KEY DEFAULT 1,
     nama_desa VARCHAR(150) NOT NULL DEFAULT 'Villa Danupayan Permai',
     dusun VARCHAR(100) DEFAULT 'Villa Danupayan Permai',
-    rw VARCHAR(20) DEFAULT 'RW 01',
     kecamatan VARCHAR(100) DEFAULT 'Kecamatan Bulu',
     kabupaten VARCHAR(100) DEFAULT 'Kabupaten Temanggung',
     provinsi VARCHAR(100) DEFAULT 'Jawa Tengah',
@@ -147,7 +143,30 @@ CREATE TABLE IF NOT EXISTS pengaturan_desa (
     nominal_iuran_bulanan NUMERIC(10, 2) DEFAULT 35000,
     tahun_aktif INTEGER DEFAULT 2026,
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
-);`;
+);
+
+ALTER TABLE warga ENABLE ROW LEVEL SECURITY;
+ALTER TABLE iuran_bulanan ENABLE ROW LEVEL SECURITY;
+ALTER TABLE transaksi_kas ENABLE ROW LEVEL SECURITY;
+ALTER TABLE kegiatan_desa ENABLE ROW LEVEL SECURITY;
+ALTER TABLE absensi_kegiatan ENABLE ROW LEVEL SECURITY;
+ALTER TABLE pengaturan_desa ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Public All warga" ON warga;
+CREATE POLICY "Public Read Only warga" ON warga FOR SELECT USING (true);
+DROP POLICY IF EXISTS "Public All iuran_bulanan" ON iuran_bulanan;
+CREATE POLICY "Public Read Only iuran_bulanan" ON iuran_bulanan FOR SELECT USING (true);
+DROP POLICY IF EXISTS "Public All transaksi_kas" ON transaksi_kas;
+CREATE POLICY "Public Read Only transaksi_kas" ON transaksi_kas FOR SELECT USING (true);
+DROP POLICY IF EXISTS "Public All kegiatan_desa" ON kegiatan_desa;
+CREATE POLICY "Public Read Only kegiatan_desa" ON kegiatan_desa FOR SELECT USING (true);
+DROP POLICY IF EXISTS "Public All absensi_kegiatan" ON absensi_kegiatan;
+CREATE POLICY "Public Read Only absensi_kegiatan" ON absensi_kegiatan FOR SELECT USING (true);
+DROP POLICY IF EXISTS "Public All pengaturan_desa" ON pengaturan_desa;
+CREATE POLICY "Public Read Only pengaturan_desa" ON pengaturan_desa FOR SELECT USING (true);
+
+REVOKE ALL ON ALL TABLES IN SCHEMA public FROM anon, authenticated;
+GRANT SELECT ON ALL TABLES IN SCHEMA public TO anon, authenticated;`;
 
     navigator.clipboard.writeText(sqlCode);
     setCopied(true);
@@ -216,12 +235,14 @@ CREATE TABLE IF NOT EXISTS pengaturan_desa (
 
               <div>
                 <label className="text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1 block">
-                  Wilayah RW
+                  Tarif Iuran Bulanan Standar (Rp)
                 </label>
                 <Input
-                  type="text"
-                  value={rw}
-                  onChange={(e) => setRw(e.target.value)}
+                  type="number"
+                  min="1000"
+                  step="1000"
+                  value={nominalIuran}
+                  onChange={(e) => setNominalIuran(Number(e.target.value))}
                 />
               </div>
             </div>
@@ -272,21 +293,6 @@ CREATE TABLE IF NOT EXISTS pengaturan_desa (
                   max="2100"
                   value={tahunAktif}
                   onChange={(e) => setTahunAktif(Number(e.target.value))}
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1 block">
-                  Tarif Iuran Bulanan Standar (Rp)
-                </label>
-                <Input
-                  type="number"
-                  min="1000"
-                  step="1000"
-                  value={nominalIuran}
-                  onChange={(e) => setNominalIuran(Number(e.target.value))}
                 />
               </div>
             </div>
@@ -378,6 +384,7 @@ CREATE TABLE IF NOT EXISTS pengaturan_desa (
                 <p className="text-slate-400"># Tambahkan ke file .env.local di direktori kas-desa-app:</p>
                 <p className="text-emerald-400">NEXT_PUBLIC_SUPABASE_URL=https://proyek-anda.supabase.co</p>
                 <p className="text-emerald-400">NEXT_PUBLIC_SUPABASE_ANON_KEY=eyJhbGciOiJIUzI1NiIsInR5cCI6...</p>
+                <p className="text-amber-300">SUPABASE_SERVICE_ROLE_KEY=eyJhbGciOiJIUzI1NiIsInR5cCI6... # Wajib untuk tulis data saat RLS aktif</p>
               </div>
             </div>
 

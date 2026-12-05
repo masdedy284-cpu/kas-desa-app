@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { KegiatanDesa, StatusKehadiran } from "@/lib/types";
 import { useStore } from "@/lib/store";
+import { useAuth } from "@/lib/auth-context";
 import { formatDateIndo, downloadCSV } from "@/lib/utils";
 import {
   CalendarCheck,
@@ -25,6 +26,7 @@ export function PresensiModal({
   kegiatan,
 }: PresensiModalProps) {
   const { wargaList, absensiList, updateAbsensi, batchSetAbsensi, settings } = useStore();
+  const { canEdit } = useAuth();
   const [selectedBlok, setSelectedBlok] = useState<string>("ALL");
   const [search, setSearch] = useState<string>("");
 
@@ -56,6 +58,7 @@ export function PresensiModal({
   const hadirPercent = totalWarga > 0 ? Math.round((hadirCount / totalWarga) * 100) : 0;
 
   const handleStatusChange = (wargaId: string, status: StatusKehadiran) => {
+    if (!canEdit) return;
     updateAbsensi(kegiatan.id, wargaId, status);
   };
 
@@ -95,6 +98,12 @@ export function PresensiModal({
       maxWidth="3xl"
     >
       <div className="space-y-4">
+        {!canEdit && (
+          <div className="p-2.5 rounded-lg bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800 text-[11px] font-medium text-blue-700 dark:text-blue-300">
+            Mode Lihat Saja: Anda login sebagai Warga sehingga tidak dapat mengubah daftar presensi.
+          </div>
+        )}
+
         {/* Realtime Attendance KPI Summary */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
           <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-center">
@@ -156,15 +165,17 @@ export function PresensiModal({
           </div>
 
           <div className="flex items-center gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => batchSetAbsensi(kegiatan.id, "hadir")}
-              className="h-8 text-xs border-emerald-500/40 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50"
-            >
-              <Check className="h-3 w-3 mr-1" />
-              Tandai Semua Hadir
-            </Button>
+            {canEdit && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => batchSetAbsensi(kegiatan.id, "hadir")}
+                className="h-8 text-xs border-emerald-500/40 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50"
+              >
+                <Check className="h-3 w-3 mr-1" />
+                Tandai Semua Hadir
+              </Button>
+            )}
             <Button
               variant="outline"
               size="sm"
@@ -218,8 +229,9 @@ export function PresensiModal({
                           <button
                             key={st}
                             type="button"
+                            disabled={!canEdit}
                             onClick={() => handleStatusChange(w.id, st)}
-                            className={`py-1 px-1.5 rounded text-[10px] font-bold capitalize transition-all ${
+                            className={`py-1 px-1.5 rounded text-[10px] font-bold capitalize transition-all disabled:cursor-default ${
                               currentStatus === st
                                 ? st === "hadir"
                                   ? "bg-emerald-600 text-white shadow-xs"
@@ -228,7 +240,7 @@ export function PresensiModal({
                                   : st === "sakit"
                                   ? "bg-amber-600 text-white shadow-xs"
                                   : "bg-rose-600 text-white shadow-xs"
-                                : "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-200"
+                                : "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-200 disabled:opacity-60"
                             }`}
                           >
                             {st}
@@ -243,13 +255,14 @@ export function PresensiModal({
                       <input
                         key={`${w.id}-${rec?.keterangan || ""}`}
                         type="text"
-                        placeholder="Catatan..."
+                        disabled={!canEdit}
+                        placeholder={canEdit ? "Catatan..." : "-"}
                         defaultValue={rec?.keterangan || ""}
                         onBlur={(e) => {
-                          if (e.target.value === (rec?.keterangan || "")) return;
+                          if (!canEdit || e.target.value === (rec?.keterangan || "")) return;
                           updateAbsensi(kegiatan.id, w.id, currentStatus || "alpa", e.target.value);
                         }}
-                        className="w-full bg-transparent border-b border-transparent hover:border-slate-300 focus:border-emerald-500 focus:outline-none text-xs"
+                        className="w-full bg-transparent border-b border-transparent hover:border-slate-300 focus:border-emerald-500 focus:outline-none text-xs disabled:hover:border-transparent"
                       />
                     </td>
                   </tr>

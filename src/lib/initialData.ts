@@ -16,7 +16,6 @@ export const BLOK_OPTIONS = [
 export const initialSettings: DesaSettings = {
   nama_desa: "Villa Danupayan Permai",
   dusun: "Villa Danupayan Permai",
-  rw: "RW 01",
   blok_list: BLOK_OPTIONS,
   rt_list: BLOK_OPTIONS,
   kecamatan: "Kecamatan Bulu",

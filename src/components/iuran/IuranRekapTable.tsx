@@ -2,6 +2,7 @@
 
 import React, { useState, useMemo } from "react";
 import { useStore } from "@/lib/store";
+import { useAuth } from "@/lib/auth-context";
 import { Warga, IuranBulanan } from "@/lib/types";
 import {
   formatRupiah,
@@ -14,15 +15,25 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { PaymentModal } from "./PaymentModal";
+import { TagihanWaModal } from "./TagihanWaModal";
+import {
+  buildTagihanWaMessage,
+  buildWhatsAppUrl,
+  getMaxBulanTagihan,
+  getSavedWaPaymentNote,
+  getUnpaidMonthsForWarga,
+} from "@/lib/whatsapp";
 import {
   Search,
   Check,
   FileSpreadsheet,
   Calendar,
+  MessageCircle,
 } from "lucide-react";
 
 export function IuranRekapTable() {
   const { wargaList, iuranList, settings } = useStore();
+  const { canEdit } = useAuth();
 
   const [selectedYear, setSelectedYear] = useState<number>(settings.tahun_aktif);
   const [selectedBlok, setSelectedBlok] = useState<string>("ALL");
@@ -33,6 +44,12 @@ export function IuranRekapTable() {
   const [modalOpen, setModalOpen] = useState(false);
   const [selectedWarga, setSelectedWarga] = useState<Warga | null>(null);
   const [selectedBulan, setSelectedBulan] = useState<number>(1);
+  const [waModalOpen, setWaModalOpen] = useState(false);
+
+  const maxBulanTagihan = useMemo(
+    () => getMaxBulanTagihan(selectedYear, settings.tahun_aktif),
+    [selectedYear, settings.tahun_aktif]
+  );
 
   // Dynamic available years list (supports past years, current, and years after 2027 up to 2035+)
   const availableYears = useMemo(() => {
@@ -66,27 +83,14 @@ export function IuranRekapTable() {
 
       // Dues compliance filter: "menunggak"
       if (filterStatus === "menunggak") {
-        if (w.status_iuran !== "aktif") return false;
-
-        const now = new Date();
-        const currentYear = settings.tahun_aktif || now.getFullYear();
-
-        // If the selected year is in the future, nobody is overdue yet
-        if (selectedYear > currentYear) return false;
-
-        const maxBulanToCheck = selectedYear < currentYear ? 12 : now.getMonth() + 1;
-
-        let hasUnpaid = false;
-        for (let b = 1; b <= maxBulanToCheck; b++) {
-          const rec = iuranList.find(
-            (i) => i.warga_id === w.id && i.tahun === selectedYear && i.bulan === b
-          );
-          if (!rec || rec.status === "belum") {
-            hasUnpaid = true;
-            break;
-          }
-        }
-        if (!hasUnpaid) return false;
+        const unpaid = getUnpaidMonthsForWarga({
+          warga: w,
+          iuranList,
+          tahun: selectedYear,
+          maxBulan: maxBulanTagihan,
+          nominalDefault: settings.nominal_iuran_bulanan,
+        });
+        if (unpaid.length === 0) return false;
       }
 
       // Search filter
@@ -100,7 +104,43 @@ export function IuranRekapTable() {
 
       return true;
     });
-  }, [wargaList, selectedBlok, filterStatus, searchQuery, iuranList, selectedYear, settings.tahun_aktif]);
+  }, [wargaList, selectedBlok, filterStatus, searchQuery, iuranList, selectedYear, maxBulanTagihan, settings.nominal_iuran_bulanan]);
+
+  const unpaidByWargaId = useMemo(() => {
+    const map = new Map<string, ReturnType<typeof getUnpaidMonthsForWarga>>();
+    for (const w of filteredWarga) {
+      const items = getUnpaidMonthsForWarga({
+        warga: w,
+        iuranList,
+        tahun: selectedYear,
+        maxBulan: maxBulanTagihan,
+        nominalDefault: settings.nominal_iuran_bulanan,
+      });
+      if (items.length > 0) {
+        map.set(w.id, items);
+      }
+    }
+    return map;
+  }, [filteredWarga, iuranList, selectedYear, maxBulanTagihan, settings.nominal_iuran_bulanan]);
+
+  const handleQuickTagihWa = (warga: Warga) => {
+    const unpaidItems = unpaidByWargaId.get(warga.id);
+    if (!unpaidItems || unpaidItems.length === 0) return;
+
+    const message = buildTagihanWaMessage({
+      warga,
+      unpaidItems,
+      tahun: selectedYear,
+      settings,
+      paymentNote: getSavedWaPaymentNote(),
+    });
+    const url = buildWhatsAppUrl(warga.no_hp, message);
+    if (!url) {
+      alert(`Nomor HP / WA untuk "${warga.nama}" belum diisi atau formatnya tidak valid.`);
+      return;
+    }
+    window.open(url, "_blank", "noopener,noreferrer");
+  };
 
   // Handle cell click
   const handleCellClick = (warga: Warga, bulan: number) => {
@@ -253,6 +293,25 @@ export function IuranRekapTable() {
                 <FileSpreadsheet className="h-4 w-4 text-emerald-600" />
                 Ekspor Excel / CSV
               </Button>
+
+              {/* Tagih WA Otomatis Button (Bendahara only) */}
+              {canEdit && (
+                <Button
+                  variant="primary"
+                  size="sm"
+                  onClick={() => setWaModalOpen(true)}
+                  className="h-9 text-xs flex items-center gap-1.5 font-semibold"
+                  title="Kirim pengingat tagihan WhatsApp otomatis ke warga yang belum bayar"
+                >
+                  <MessageCircle className="h-4 w-4" />
+                  <span>Tagih WA</span>
+                  {unpaidByWargaId.size > 0 && (
+                    <span className="ml-0.5 px-1.5 py-0.2 rounded-full bg-white/20 text-[10px] font-bold">
+                      {unpaidByWargaId.size}
+                    </span>
+                  )}
+                </Button>
+              )}
             </div>
           </div>
 
@@ -261,10 +320,10 @@ export function IuranRekapTable() {
             <div className="flex items-center gap-3">
               <span className="font-semibold text-slate-700 dark:text-slate-300">Petunjuk:</span>
               <span className="inline-flex items-center gap-1">
-                <span className="h-2.5 w-2.5 rounded-full bg-emerald-500" /> Lunas (Klik untuk kwitansi/ubah)
+                <span className="h-2.5 w-2.5 rounded-full bg-emerald-500" /> {canEdit ? "Lunas (Klik untuk kwitansi/ubah)" : "Lunas (Klik untuk kwitansi)"}
               </span>
               <span className="inline-flex items-center gap-1">
-                <span className="h-2.5 w-2.5 rounded-full bg-amber-500" /> Belum Bayar (Klik untuk bayar)
+                <span className="h-2.5 w-2.5 rounded-full bg-amber-500" /> {canEdit ? "Belum Bayar (Klik untuk bayar)" : "Belum Bayar"}
               </span>
               <span className="inline-flex items-center gap-1">
                 <span className="h-2.5 w-2.5 rounded-full bg-blue-500" /> Bebas Iuran
@@ -339,6 +398,24 @@ export function IuranRekapTable() {
                       <div className="text-[10px] text-slate-400 truncate max-w-[160px]">
                         {warga.alamat}
                       </div>
+                      {canEdit && (() => {
+                        const unpaidItems = unpaidByWargaId.get(warga.id);
+                        if (!unpaidItems || unpaidItems.length === 0) return null;
+                        const totalUnpaid = unpaidItems.reduce((sum, item) => sum + item.nominal, 0);
+                        return (
+                          <button
+                            type="button"
+                            onClick={() => handleQuickTagihWa(warga)}
+                            title={`Kirim tagihan WA otomatis (${unpaidItems.length} bulan • ${formatRupiah(totalUnpaid)})`}
+                            className="mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800/70 dark:hover:bg-emerald-900/60 transition-colors"
+                          >
+                            <MessageCircle className="h-2.5 w-2.5" />
+                            <span>
+                              Tagih WA ({unpaidItems.length} bln • {Math.round(totalUnpaid / 1000)}k)
+                            </span>
+                          </button>
+                        );
+                      })()}
                     </td>
 
                     {/* Blok */}
@@ -366,7 +443,9 @@ export function IuranRekapTable() {
                                 ? `Lunas: ${formatRupiah(record.nominal)} (${record.metode_bayar || "Tunai"}) pada ${record.tanggal_bayar || "-"}`
                                 : isBebas
                                 ? "Bebas iuran sosial"
-                                : "Belum bayar - Klik untuk mencatat pembayaran"
+                                : canEdit
+                                ? "Belum bayar - Klik untuk mencatat pembayaran"
+                                : "Belum bayar - Klik untuk melihat rincian"
                             }
                             className={`w-full py-1 px-1 rounded-md text-[11px] font-bold transition-all duration-150 transform hover:scale-105 active:scale-95 focus:outline-none focus:ring-1 focus:ring-emerald-500 ${
                               isLunas
@@ -447,6 +526,16 @@ export function IuranRekapTable() {
         bulan={selectedBulan}
         tahun={selectedYear}
       />
+
+      {canEdit && (
+        <TagihanWaModal
+          isOpen={waModalOpen}
+          onClose={() => setWaModalOpen(false)}
+          tahun={selectedYear}
+          wargaScope={filteredWarga}
+          scopeLabel={selectedBlok !== "ALL" ? selectedBlok : undefined}
+        />
+      )}
     </div>
   );
 }
