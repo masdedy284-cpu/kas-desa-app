@@ -58,6 +58,8 @@ function KasFormContent({
   const [penanggungJawab, setPenanggungJawab] = useState<string>(
     () => transaksiToEdit?.penanggung_jawab || settings.bendahara || "Bendahara"
   );
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
 
   const baseCategories = tipe === "pemasukan" ? CATEGORIES_INCOME : CATEGORIES_EXPENSE;
   const categoryOptions = baseCategories.includes(kategori)
@@ -74,8 +76,12 @@ function KasFormContent({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!canEdit) return;
-    if (!nominal || Number(nominal) <= 0 || !uraian.trim()) return;
+    if (!canEdit || saving) return;
+    setErrorMsg(null);
+    if (!nominal || Number(nominal) <= 0 || !uraian.trim()) {
+      setErrorMsg("Nominal harus lebih besar dari 0 dan uraian wajib diisi.");
+      return;
+    }
 
     const payload = {
       tanggal,
@@ -86,10 +92,15 @@ function KasFormContent({
       penanggung_jawab: penanggungJawab.trim() || settings.bendahara || "Bendahara",
     };
 
-    if (transaksiToEdit) {
-      await updateTransaksi(transaksiToEdit.id, payload);
-    } else {
-      await addTransaksi(payload);
+    setSaving(true);
+    const res = transaksiToEdit
+      ? await updateTransaksi(transaksiToEdit.id, payload)
+      : await addTransaksi(payload);
+    setSaving(false);
+
+    if (!res.success) {
+      setErrorMsg(res.message || "Gagal menyimpan transaksi kas.");
+      return;
     }
 
     onClose();
@@ -97,6 +108,11 @@ function KasFormContent({
 
   return (
     <form onSubmit={handleSubmit} className="space-y-4">
+      {errorMsg && (
+        <div className="p-2.5 rounded-lg bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 text-xs font-semibold text-rose-700 dark:text-rose-300">
+          {errorMsg}
+        </div>
+      )}
       {/* Transaction Type Selector */}
       <div>
         <label className="text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5 block">
@@ -208,11 +224,11 @@ function KasFormContent({
       </div>
 
       <div className="flex items-center justify-end gap-2 pt-4 border-t border-slate-100 dark:border-slate-800">
-        <Button type="button" variant="outline" size="sm" onClick={onClose}>
+        <Button type="button" variant="outline" size="sm" onClick={onClose} disabled={saving}>
           Batal
         </Button>
-        <Button type="submit" variant="primary" size="sm">
-          {isEditing ? "Simpan Perubahan" : "Simpan Transaksi"}
+        <Button type="submit" variant="primary" size="sm" disabled={saving}>
+          {saving ? "Menyimpan..." : isEditing ? "Simpan Perubahan" : "Simpan Transaksi"}
         </Button>
       </div>
     </form>

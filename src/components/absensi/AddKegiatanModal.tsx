@@ -44,11 +44,17 @@ function KegiatanFormContent({
   const [penanggungJawab, setPenanggungJawab] = useState(
     () => kegiatanToEdit?.penanggung_jawab || settings.kepala_desa
   );
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!canEdit) return;
-    if (!nama.trim() || !tanggal || !lokasi.trim()) return;
+    if (!canEdit || saving) return;
+    setErrorMsg(null);
+    if (!nama.trim() || !tanggal || !lokasi.trim()) {
+      setErrorMsg("Nama kegiatan, tanggal, dan lokasi wajib diisi.");
+      return;
+    }
 
     const payload = {
       nama_kegiatan: nama.trim(),
@@ -61,10 +67,15 @@ function KegiatanFormContent({
       status_kegiatan: statusKegiatan,
     };
 
-    if (kegiatanToEdit) {
-      await updateKegiatan(kegiatanToEdit.id, payload);
-    } else {
-      await addKegiatan(payload);
+    setSaving(true);
+    const res = kegiatanToEdit
+      ? await updateKegiatan(kegiatanToEdit.id, payload)
+      : await addKegiatan(payload);
+    setSaving(false);
+
+    if (!res.success) {
+      setErrorMsg(res.message || "Gagal menyimpan kegiatan.");
+      return;
     }
 
     onClose();
@@ -72,6 +83,11 @@ function KegiatanFormContent({
 
   return (
     <form onSubmit={handleSubmit} className="space-y-4">
+      {errorMsg && (
+        <div className="p-2.5 rounded-lg bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 text-xs font-semibold text-rose-700 dark:text-rose-300">
+          {errorMsg}
+        </div>
+      )}
       <div>
         <label className="text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1 block">
           Nama Kegiatan *
@@ -188,11 +204,11 @@ function KegiatanFormContent({
       </div>
 
       <div className="flex items-center justify-end gap-2 pt-4 border-t border-slate-100 dark:border-slate-800">
-        <Button type="button" variant="outline" size="sm" onClick={onClose}>
+        <Button type="button" variant="outline" size="sm" onClick={onClose} disabled={saving}>
           Batal
         </Button>
-        <Button type="submit" variant="primary" size="sm">
-          {isEditing ? "Simpan Perubahan" : "Jadwalkan Kegiatan"}
+        <Button type="submit" variant="primary" size="sm" disabled={saving}>
+          {saving ? "Menyimpan..." : isEditing ? "Simpan Perubahan" : "Jadwalkan Kegiatan"}
         </Button>
       </div>
     </form>

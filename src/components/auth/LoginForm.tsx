@@ -55,7 +55,7 @@ export function LoginForm() {
         return;
       }
 
-      router.push("/");
+      router.replace("/");
       router.refresh();
     } catch {
       setErrorMsg("Terjadi kesalahan jaringan. Silakan coba lagi.");

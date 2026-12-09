@@ -33,13 +33,19 @@ import { supabase, isSupabaseConfigured } from "./supabase/client";
 import { parseDateParts } from "./utils";
 import { useAuth } from "./auth-context";
 
+export interface StoreActionResult {
+  success: boolean;
+  message?: string;
+  status?: number;
+}
+
 interface StoreContextType {
   settings: DesaSettings;
-  updateSettings: (newSettings: Partial<DesaSettings>) => void;
+  updateSettings: (newSettings: Partial<DesaSettings>) => Promise<StoreActionResult>;
   wargaList: Warga[];
-  addWarga: (warga: Omit<Warga, "id">) => void;
-  updateWarga: (id: string, warga: Partial<Warga>) => void;
-  deleteWarga: (id: string) => void;
+  addWarga: (warga: Omit<Warga, "id">) => Promise<StoreActionResult>;
+  updateWarga: (id: string, warga: Partial<Warga>) => Promise<StoreActionResult>;
+  deleteWarga: (id: string) => Promise<StoreActionResult>;
   iuranList: IuranBulanan[];
   updateIuranStatus: (params: {
     wargaId: string;
@@ -50,22 +56,24 @@ interface StoreContextType {
     metodeBayar?: MetodePembayaran | null;
     tanggalBayar?: string | null;
     catatan?: string;
-  }) => void;
+  }) => Promise<StoreActionResult>;
   transaksiList: TransaksiKas[];
-  addTransaksi: (tx: Omit<TransaksiKas, "id" | "saldo_setelah">) => void;
-  updateTransaksi: (id: string, tx: Partial<Omit<TransaksiKas, "id">>) => void;
-  deleteTransaksi: (id: string) => void;
+  addTransaksi: (tx: Omit<TransaksiKas, "id" | "saldo_setelah">) => Promise<StoreActionResult>;
+  updateTransaksi: (id: string, tx: Partial<Omit<TransaksiKas, "id">>) => Promise<StoreActionResult>;
+  deleteTransaksi: (id: string) => Promise<StoreActionResult>;
   kegiatanList: KegiatanDesa[];
-  addKegiatan: (kg: Omit<KegiatanDesa, "id">) => void;
-  updateKegiatan: (id: string, kg: Partial<KegiatanDesa>) => void;
-  deleteKegiatan: (id: string) => void;
+  addKegiatan: (kg: Omit<KegiatanDesa, "id">) => Promise<StoreActionResult>;
+  updateKegiatan: (id: string, kg: Partial<KegiatanDesa>) => Promise<StoreActionResult>;
+  deleteKegiatan: (id: string) => Promise<StoreActionResult>;
   absensiList: AbsensiRecord[];
-  updateAbsensi: (kegiatanId: string, wargaId: string, status: StatusKehadiran, keterangan?: string) => void;
-  batchSetAbsensi: (kegiatanId: string, status: StatusKehadiran) => void;
+  updateAbsensi: (kegiatanId: string, wargaId: string, status: StatusKehadiran, keterangan?: string) => Promise<StoreActionResult>;
+  batchSetAbsensi: (kegiatanId: string, status: StatusKehadiran) => Promise<StoreActionResult>;
   isSupabaseOnline: boolean;
   isSyncing: boolean;
+  lastError: string | null;
+  clearError: () => void;
   syncWithSupabase: () => Promise<{ success: boolean; message: string }>;
-  resetToDefaultData: () => void;
+  resetToDefaultData: () => Promise<StoreActionResult>;
   // Computed values
   totalKas: number;
   totalPemasukan: number;
@@ -98,6 +106,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [absensiList, setAbsensiList] = useState<AbsensiRecord[]>(initialAbsensi);
   const [isSupabaseOnline, setIsSupabaseOnline] = useState<boolean>(false);
   const [isSyncing, setIsSyncing] = useState<boolean>(false);
+  const [lastError, setLastError] = useState<string | null>(null);
+  const clearError = useCallback(() => setLastError(null), []);
 
   // Synchronous mirrors so async mutations & chained operations
   // always read latest state and pass consistent data to the server API.
@@ -114,33 +124,54 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     async <T = unknown>(
       action: string,
       payload: Record<string, unknown>
-    ): Promise<{ success: boolean; data?: T; message?: string }> => {
+    ): Promise<StoreActionResult & { data?: T }> => {
       if (!canEdit) {
-        return { success: false, message: "Akses ditolak (mode hanya lihat)." };
+        const msg = "Akses ditolak (mode hanya lihat). Masuk sebagai Bendahara untuk mengubah data.";
+        setLastError(msg);
+        return { success: false, message: msg, status: 403 };
       }
 
       try {
         const res = await fetch("/api/store", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
+          credentials: "same-origin",
+          cache: "no-store",
           body: JSON.stringify({ action, payload }),
         });
-        const json = (await res.json()) as {
-          success?: boolean;
-          data?: T;
-          message?: string;
-        };
+
+        let json: { success?: boolean; data?: T; message?: string } = {};
+        try {
+          json = (await res.json()) as {
+            success?: boolean;
+            data?: T;
+            message?: string;
+          };
+        } catch {
+          // Response body was not valid JSON
+        }
+
         if (!res.ok || !json.success) {
-          console.error(`Store API (${action}) gagal:`, json.message || res.status);
+          const msg =
+            res.status === 401
+              ? "Sesi login Anda tidak valid atau sudah berakhir. Silakan masuk kembali sebagai Bendahara."
+              : json.message || `Permintaan gagal (${res.status}).`;
+          console.error(`Store API (${action}) gagal:`, msg);
+          setLastError(msg);
           return {
             success: false,
-            message: json.message || `Permintaan gagal (${res.status}).`,
+            message: msg,
+            status: res.status,
           };
         }
-        return { success: true, data: json.data };
+
+        setLastError(null);
+        return { success: true, data: json.data, status: res.status };
       } catch (e) {
         console.error(`Store API (${action}) error:`, e);
-        return { success: false, message: "Terjadi kesalahan jaringan." };
+        const msg = "Terjadi kesalahan jaringan saat menghubungi server.";
+        setLastError(msg);
+        return { success: false, message: msg };
       }
     },
     [canEdit]
@@ -472,25 +503,24 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   }, [absensiList]);
 
   // Operations (all mutations validated & executed through server /api/store for Bendahara role)
-  const updateSettings = async (newSettings: Partial<DesaSettings>) => {
-    if (!canEdit) return;
+  const updateSettings = async (newSettings: Partial<DesaSettings>): Promise<StoreActionResult> => {
     const merged = { ...settingsRef.current, ...newSettings };
     const res = await callStoreApi("updateSettings", merged as Record<string, unknown>);
-    if (!res.success) return;
+    if (!res.success) return res;
 
     settingsRef.current = merged;
     setSettings(merged);
+    return { success: true };
   };
 
-  const addWarga = async (data: Omit<Warga, "id">) => {
-    if (!canEdit) return;
+  const addWarga = async (data: Omit<Warga, "id">): Promise<StoreActionResult> => {
     const activeSettings = settingsRef.current;
     const res = await callStoreApi<{ warga: Warga; dues: IuranBulanan[] }>("addWarga", {
       ...data,
       tahun_aktif: activeSettings.tahun_aktif,
       nominal_iuran_bulanan: activeSettings.nominal_iuran_bulanan,
     });
-    if (!res.success || !res.data) return;
+    if (!res.success || !res.data) return res;
 
     const nextWargaList = [...wargaListRef.current, res.data.warga];
     wargaListRef.current = nextWargaList;
@@ -499,24 +529,24 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const nextIuranList = [...iuranListRef.current, ...res.data.dues];
     iuranListRef.current = nextIuranList;
     setIuranList(nextIuranList);
+    return { success: true };
   };
 
-  const updateWarga = async (id: string, updated: Partial<Warga>) => {
-    if (!canEdit) return;
+  const updateWarga = async (id: string, updated: Partial<Warga>): Promise<StoreActionResult> => {
     const res = await callStoreApi("updateWarga", { id, updates: updated });
-    if (!res.success) return;
+    if (!res.success) return res;
 
     const nextWargaList = wargaListRef.current.map((w) =>
       w.id === id ? { ...w, ...updated } : w
     );
     wargaListRef.current = nextWargaList;
     setWargaList(nextWargaList);
+    return { success: true };
   };
 
-  const deleteWarga = async (id: string) => {
-    if (!canEdit) return;
+  const deleteWarga = async (id: string): Promise<StoreActionResult> => {
     const res = await callStoreApi("deleteWarga", { id });
-    if (!res.success) return;
+    if (!res.success) return res;
 
     wargaListRef.current = wargaListRef.current.filter((w) => w.id !== id);
     iuranListRef.current = iuranListRef.current.filter((i) => i.warga_id !== id);
@@ -525,10 +555,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setWargaList(wargaListRef.current);
     setIuranList(iuranListRef.current);
     setAbsensiList(absensiListRef.current);
+    return { success: true };
   };
 
-  const addTransaksi = async (data: Omit<TransaksiKas, "id" | "saldo_setelah">) => {
-    if (!canEdit) return;
+  const addTransaksi = async (data: Omit<TransaksiKas, "id" | "saldo_setelah">): Promise<StoreActionResult> => {
     const prevTx = transaksiListRef.current;
     const currentSaldo = prevTx.reduce((acc, t) => {
       return t.tipe === "pemasukan" ? acc + t.nominal : acc - t.nominal;
@@ -538,26 +568,27 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       ...data,
       current_saldo: currentSaldo,
     });
-    if (!res.success || !res.data) return;
+    if (!res.success || !res.data) return res;
 
     const nextTx = [...prevTx, res.data.transaksi];
     transaksiListRef.current = nextTx;
     setTransaksiList(nextTx);
+    return { success: true };
   };
 
   const updateTransaksi = async (
     id: string,
     updated: Partial<Omit<TransaksiKas, "id">>
-  ) => {
-    if (!canEdit) return;
+  ): Promise<StoreActionResult> => {
     const res = await callStoreApi("updateTransaksi", { id, updates: updated });
-    if (!res.success) return;
+    if (!res.success) return res;
 
     const nextTx = transaksiListRef.current.map((t) =>
       t.id === id ? { ...t, ...updated } : t
     );
     transaksiListRef.current = nextTx;
     setTransaksiList(nextTx);
+    return { success: true };
   };
 
   const updateIuranStatus = async ({
@@ -578,8 +609,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     metodeBayar?: MetodePembayaran | null;
     tanggalBayar?: string | null;
     catatan?: string;
-  }) => {
-    if (!canEdit) return;
+  }): Promise<StoreActionResult> => {
     const activeSettings = settingsRef.current;
     const warga = wargaListRef.current.find((w) => w.id === wargaId);
     const prevIuran = iuranListRef.current;
@@ -608,7 +638,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         current_saldo: currentSaldo,
       }
     );
-    if (!res.success || !res.data) return;
+    if (!res.success || !res.data) return res;
 
     const savedIuran = res.data.iuran;
     const existingIdx = prevIuran.findIndex(
@@ -626,49 +656,50 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       transaksiListRef.current = nextTx;
       setTransaksiList(nextTx);
     }
+    return { success: true };
   };
 
-  const deleteTransaksi = async (id: string) => {
-    if (!canEdit) return;
+  const deleteTransaksi = async (id: string): Promise<StoreActionResult> => {
     const res = await callStoreApi("deleteTransaksi", { id });
-    if (!res.success) return;
+    if (!res.success) return res;
 
     const nextTx = transaksiListRef.current.filter((t) => t.id !== id);
     transaksiListRef.current = nextTx;
     setTransaksiList(nextTx);
+    return { success: true };
   };
 
-  const addKegiatan = async (kg: Omit<KegiatanDesa, "id">) => {
-    if (!canEdit) return;
+  const addKegiatan = async (kg: Omit<KegiatanDesa, "id">): Promise<StoreActionResult> => {
     const res = await callStoreApi<{ kegiatan: KegiatanDesa }>("addKegiatan", { ...kg });
-    if (!res.success || !res.data) return;
+    if (!res.success || !res.data) return res;
 
     const nextKg = [res.data.kegiatan, ...kegiatanListRef.current];
     kegiatanListRef.current = nextKg;
     setKegiatanList(nextKg);
+    return { success: true };
   };
 
-  const updateKegiatan = async (id: string, updated: Partial<KegiatanDesa>) => {
-    if (!canEdit) return;
+  const updateKegiatan = async (id: string, updated: Partial<KegiatanDesa>): Promise<StoreActionResult> => {
     const res = await callStoreApi("updateKegiatan", { id, updates: updated });
-    if (!res.success) return;
+    if (!res.success) return res;
 
     const nextKg = kegiatanListRef.current.map((k) =>
       k.id === id ? { ...k, ...updated } : k
     );
     kegiatanListRef.current = nextKg;
     setKegiatanList(nextKg);
+    return { success: true };
   };
 
-  const deleteKegiatan = async (id: string) => {
-    if (!canEdit) return;
+  const deleteKegiatan = async (id: string): Promise<StoreActionResult> => {
     const res = await callStoreApi("deleteKegiatan", { id });
-    if (!res.success) return;
+    if (!res.success) return res;
 
     kegiatanListRef.current = kegiatanListRef.current.filter((k) => k.id !== id);
     absensiListRef.current = absensiListRef.current.filter((a) => a.kegiatan_id !== id);
     setKegiatanList(kegiatanListRef.current);
     setAbsensiList(absensiListRef.current);
+    return { success: true };
   };
 
   const updateAbsensi = async (
@@ -676,8 +707,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     wargaId: string,
     status: StatusKehadiran,
     keterangan?: string
-  ) => {
-    if (!canEdit) return;
+  ): Promise<StoreActionResult> => {
     const prevAbsensi = absensiListRef.current;
     const existingRecord =
       prevAbsensi.find((a) => a.kegiatan_id === kegiatanId && a.warga_id === wargaId) || null;
@@ -689,7 +719,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       keterangan,
       existingRecord,
     });
-    if (!res.success || !res.data) return;
+    if (!res.success || !res.data) return res;
 
     const saved = res.data.absensi;
     const idx = prevAbsensi.findIndex(
@@ -701,10 +731,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         : [...prevAbsensi, saved];
     absensiListRef.current = nextAbs;
     setAbsensiList(nextAbs);
+    return { success: true };
   };
 
-  const batchSetAbsensi = async (kegiatanId: string, status: StatusKehadiran) => {
-    if (!canEdit) return;
+  const batchSetAbsensi = async (kegiatanId: string, status: StatusKehadiran): Promise<StoreActionResult> => {
     const prevAbs = absensiListRef.current;
     const existingRecords = prevAbs.filter((a) => a.kegiatan_id === kegiatanId);
 
@@ -714,22 +744,20 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       wargaIds: wargaListRef.current.map((w) => w.id),
       existingRecords,
     });
-    if (!res.success || !res.data) return;
+    if (!res.success || !res.data) return res;
 
     const otherAbs = prevAbs.filter((a) => a.kegiatan_id !== kegiatanId);
     const nextAbs = [...otherAbs, ...res.data.absensiList];
     absensiListRef.current = nextAbs;
     setAbsensiList(nextAbs);
+    return { success: true };
   };
 
-  const resetToDefaultData = async () => {
-    if (!canEdit) return;
+  const resetToDefaultData = async (): Promise<StoreActionResult> => {
+    const res = await callStoreApi("seedInitialData", { forceOverwrite: true });
+    if (!res.success) return res;
     if (isSupabaseConfigured && supabase) {
-      const ok = await seedInitialDataToSupabase(true);
-      if (!ok) return;
-    } else {
-      const res = await callStoreApi("seedInitialData", { forceOverwrite: true });
-      if (!res.success) return;
+      setIsSupabaseOnline(true);
     }
 
     settingsRef.current = initialSettings;
@@ -750,6 +778,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     } catch (e) {
       console.error(e);
     }
+    return { success: true };
   };
 
   const syncWithSupabase = async () => {
@@ -868,6 +897,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         batchSetAbsensi,
         isSupabaseOnline,
         isSyncing,
+        lastError,
+        clearError,
         syncWithSupabase,
         resetToDefaultData,
         totalKas,

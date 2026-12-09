@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { Modal } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -35,6 +35,31 @@ export function SupabaseConfigModal({ isOpen, onClose }: SupabaseConfigModalProp
   const [copied, setCopied] = useState(false);
   const [syncStatus, setSyncStatus] = useState<string | null>(null);
   const [saveSuccess, setSaveSuccess] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [serverDiag, setServerDiag] = useState<{
+    isConfigured: boolean;
+    hasServiceRoleKey: boolean;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    let active = true;
+    fetch("/api/store", { credentials: "same-origin", cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((json: { success?: boolean; isConfigured?: boolean; hasServiceRoleKey?: boolean } | null) => {
+        if (active && json?.success) {
+          setServerDiag({
+            isConfigured: Boolean(json.isConfigured),
+            hasServiceRoleKey: Boolean(json.hasServiceRoleKey),
+          });
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [isOpen]);
 
   // Form states for village settings
   const [namaDesa, setNamaDesa] = useState(settings.nama_desa);
@@ -44,11 +69,15 @@ export function SupabaseConfigModal({ isOpen, onClose }: SupabaseConfigModalProp
   const [nominalIuran, setNominalIuran] = useState(settings.nominal_iuran_bulanan);
   const [tahunAktif, setTahunAktif] = useState(settings.tahun_aktif);
 
-  const handleSaveSettings = (e: React.FormEvent) => {
+  const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (saving) return;
+    setSaveError(null);
+    setSaveSuccess(false);
     const validNominal = Number(nominalIuran) > 0 ? Number(nominalIuran) : settings.nominal_iuran_bulanan;
     const validTahun = Number(tahunAktif) >= 2020 ? Number(tahunAktif) : settings.tahun_aktif;
-    updateSettings({
+    setSaving(true);
+    const res = await updateSettings({
       nama_desa: namaDesa.trim() || settings.nama_desa,
       kepala_desa: kepalaDesa.trim() || settings.kepala_desa,
       bendahara: bendahara.trim() || settings.bendahara,
@@ -56,6 +85,11 @@ export function SupabaseConfigModal({ isOpen, onClose }: SupabaseConfigModalProp
       nominal_iuran_bulanan: validNominal,
       tahun_aktif: validTahun,
     });
+    setSaving(false);
+    if (!res.success) {
+      setSaveError(res.message || "Gagal menyimpan profil desa.");
+      return;
+    }
     setSaveSuccess(true);
     setTimeout(() => setSaveSuccess(false), 3000);
   };
@@ -297,6 +331,12 @@ GRANT SELECT ON ALL TABLES IN SCHEMA public TO anon, authenticated;`;
               </div>
             </div>
 
+            {saveError && (
+              <div className="p-2.5 rounded-lg bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 text-xs font-semibold text-rose-700 dark:text-rose-300">
+                {saveError}
+              </div>
+            )}
+
             <div className="pt-2 flex items-center justify-between gap-3">
               <div>
                 {saveSuccess && (
@@ -305,8 +345,8 @@ GRANT SELECT ON ALL TABLES IN SCHEMA public TO anon, authenticated;`;
                   </span>
                 )}
               </div>
-              <Button type="submit" variant="primary" size="sm">
-                Simpan Profil Desa
+              <Button type="submit" variant="primary" size="sm" disabled={saving}>
+                {saving ? "Menyimpan..." : "Simpan Profil Desa"}
               </Button>
             </div>
           </form>
@@ -332,6 +372,12 @@ GRANT SELECT ON ALL TABLES IN SCHEMA public TO anon, authenticated;`;
                 {isSupabaseOnline ? "Online" : "Standalone Local"}
               </Badge>
             </div>
+
+            {serverDiag && !serverDiag.hasServiceRoleKey && (
+              <div className="p-3 rounded-xl border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-200 text-[11px] leading-relaxed">
+                <strong>Catatan Server:</strong> <code className="font-mono">SUPABASE_SERVICE_ROLE_KEY</code> belum terpasang di environment server (Vercel / .env.local). Jika kebijakan RLS Read-Only di Supabase aktif, operasi tambah/edit akan ditolak oleh Supabase.
+              </div>
+            )}
 
             {/* Supabase .env.local setup guide */}
             <div className="space-y-2">
@@ -419,10 +465,14 @@ GRANT SELECT ON ALL TABLES IN SCHEMA public TO anon, authenticated;`;
               <Button
                 variant="destructive"
                 size="sm"
-                onClick={() => {
+                onClick={async () => {
                   if (confirm("Reset ulang semua data kas, iuran dan absensi ke kondisi awal?")) {
-                    resetToDefaultData();
-                    onClose();
+                    const res = await resetToDefaultData();
+                    if (res.success) {
+                      onClose();
+                    } else {
+                      setSyncStatus(res.message || "Gagal mereset data.");
+                    }
                   }
                 }}
                 className="text-xs h-8"

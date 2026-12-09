@@ -25,11 +25,13 @@ import {
   Plus,
   ShieldCheck,
   Eye,
+  AlertTriangle,
+  X,
 } from "lucide-react";
 
 export function DashboardClient() {
-  const { settings } = useStore();
-  const { canEdit } = useAuth();
+  const { settings, lastError, clearError } = useStore();
+  const { canEdit, logout } = useAuth();
   const [activeTab, setActiveTab] = useState<string>("dashboard");
 
   // Modals (only openable when canEdit is true)
@@ -55,6 +57,36 @@ export function DashboardClient() {
 
       {/* Main Body */}
       <main className="flex-1 container mx-auto px-4 lg:px-8 py-6 space-y-6">
+        {/* Global Save/API Error Banner */}
+        {lastError && (
+          <div className="no-print flex flex-wrap items-center justify-between gap-3 px-4 py-3 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 text-xs text-rose-800 dark:text-rose-200 shadow-xs">
+            <div className="flex items-center gap-2 font-semibold">
+              <AlertTriangle className="h-4 w-4 text-rose-600 dark:text-rose-400 shrink-0" />
+              <span>{lastError}</span>
+            </div>
+            <div className="flex items-center gap-2">
+              {lastError.toLowerCase().includes("sesi login") && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => void logout()}
+                  className="h-7 text-[11px] border-rose-300 dark:border-rose-700 text-rose-700 dark:text-rose-200 hover:bg-rose-100 dark:hover:bg-rose-900/50"
+                >
+                  Masuk Ulang
+                </Button>
+              )}
+              <button
+                type="button"
+                onClick={clearError}
+                className="p-1 rounded hover:bg-rose-100 dark:hover:bg-rose-900/50 text-rose-600 dark:text-rose-300"
+                aria-label="Tutup pesan error"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Read-Only Notice Banner for Warga */}
         {!canEdit && (
           <div className="no-print flex items-center justify-between gap-3 px-4 py-2.5 rounded-xl bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800/80 text-xs text-blue-800 dark:text-blue-200">

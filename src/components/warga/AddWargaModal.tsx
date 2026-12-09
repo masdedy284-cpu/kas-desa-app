@@ -39,12 +39,13 @@ function WargaFormContent({
   );
   const [pekerjaan, setPekerjaan] = useState(() => wargaToEdit?.pekerjaan || "");
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
 
   const blokOptions = blokList.includes(blok) ? blokList : [blok, ...blokList];
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!canEdit) return;
+    if (!canEdit || saving) return;
     setErrorMsg(null);
     const trimmedNik = nik.trim();
     if (!trimmedNik || !nama.trim() || !alamat.trim()) return;
@@ -66,10 +67,15 @@ function WargaFormContent({
       pekerjaan: pekerjaan.trim(),
     };
 
-    if (wargaToEdit) {
-      await updateWarga(wargaToEdit.id, payload);
-    } else {
-      await addWarga(payload);
+    setSaving(true);
+    const res = wargaToEdit
+      ? await updateWarga(wargaToEdit.id, payload)
+      : await addWarga(payload);
+    setSaving(false);
+
+    if (!res.success) {
+      setErrorMsg(res.message || "Gagal menyimpan data warga.");
+      return;
     }
 
     onClose();
@@ -186,11 +192,11 @@ function WargaFormContent({
       </div>
 
       <div className="flex items-center justify-end gap-2 pt-4 border-t border-slate-100 dark:border-slate-800">
-        <Button type="button" variant="outline" size="sm" onClick={onClose}>
+        <Button type="button" variant="outline" size="sm" onClick={onClose} disabled={saving}>
           Batal
         </Button>
-        <Button type="submit" variant="primary" size="sm">
-          {isEditing ? "Simpan Perubahan" : "Simpan Warga"}
+        <Button type="submit" variant="primary" size="sm" disabled={saving}>
+          {saving ? "Menyimpan..." : isEditing ? "Simpan Perubahan" : "Simpan Warga"}
         </Button>
       </div>
     </form>

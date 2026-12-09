@@ -62,13 +62,20 @@ function PaymentModalContent({ onClose, warga, bulan, tahun }: PaymentModalConte
     () => record?.tanggal_bayar || getLocalDateString()
   );
   const [catatan, setCatatan] = useState<string>(() => record?.catatan || "");
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
 
-  const handleSave = () => {
-    if (!canEdit) return;
+  const handleSave = async () => {
+    if (!canEdit || saving) return;
+    setErrorMsg(null);
     const validNominal = status === "lunas" ? Math.max(0, Number(nominal) || 0) : Number(nominal) || settings.nominal_iuran_bulanan;
-    if (status === "lunas" && validNominal <= 0) return;
+    if (status === "lunas" && validNominal <= 0) {
+      setErrorMsg("Nominal pembayaran harus lebih besar dari 0.");
+      return;
+    }
 
-    updateIuranStatus({
+    setSaving(true);
+    const res = await updateIuranStatus({
       wargaId: warga.id,
       tahun,
       bulan,
@@ -78,6 +85,13 @@ function PaymentModalContent({ onClose, warga, bulan, tahun }: PaymentModalConte
       tanggalBayar: status === "lunas" ? tanggalBayar : null,
       catatan,
     });
+    setSaving(false);
+
+    if (!res.success) {
+      setErrorMsg(res.message || "Gagal menyimpan status pembayaran iuran.");
+      return;
+    }
+
     onClose();
   };
 
@@ -156,6 +170,12 @@ function PaymentModalContent({ onClose, warga, bulan, tahun }: PaymentModalConte
         {!canEdit && (
           <div className="p-2.5 rounded-lg bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800 text-[11px] font-medium text-blue-700 dark:text-blue-300">
             Mode Lihat Saja: Anda login sebagai Warga sehingga tidak dapat mengubah status pembayaran.
+          </div>
+        )}
+
+        {errorMsg && (
+          <div className="p-2.5 rounded-lg bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 text-xs font-semibold text-rose-700 dark:text-rose-300">
+            {errorMsg}
           </div>
         )}
 
@@ -349,12 +369,12 @@ function PaymentModalContent({ onClose, warga, bulan, tahun }: PaymentModalConte
             )}
           </div>
           <div className="flex items-center gap-2">
-            <Button variant="outline" size="sm" onClick={onClose}>
+            <Button variant="outline" size="sm" onClick={onClose} disabled={saving}>
               {canEdit ? "Batal" : "Tutup"}
             </Button>
             {canEdit && (
-              <Button variant="primary" size="sm" onClick={handleSave}>
-                Simpan Perubahan
+              <Button variant="primary" size="sm" onClick={handleSave} disabled={saving}>
+                {saving ? "Menyimpan..." : "Simpan Perubahan"}
               </Button>
             )}
           </div>

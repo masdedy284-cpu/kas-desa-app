@@ -29,6 +29,8 @@ export function PresensiModal({
   const { canEdit } = useAuth();
   const [selectedBlok, setSelectedBlok] = useState<string>("ALL");
   const [search, setSearch] = useState<string>("");
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [savingBatch, setSavingBatch] = useState(false);
 
   if (!kegiatan) return null;
 
@@ -57,9 +59,24 @@ export function PresensiModal({
   const alpaCount = Math.max(0, totalWarga - hadirCount - izinCount - sakitCount);
   const hadirPercent = totalWarga > 0 ? Math.round((hadirCount / totalWarga) * 100) : 0;
 
-  const handleStatusChange = (wargaId: string, status: StatusKehadiran) => {
+  const handleStatusChange = async (wargaId: string, status: StatusKehadiran) => {
     if (!canEdit) return;
-    updateAbsensi(kegiatan.id, wargaId, status);
+    setErrorMsg(null);
+    const res = await updateAbsensi(kegiatan.id, wargaId, status);
+    if (!res.success) {
+      setErrorMsg(res.message || "Gagal menyimpan presensi warga.");
+    }
+  };
+
+  const handleBatchHadir = async () => {
+    if (!canEdit || savingBatch) return;
+    setErrorMsg(null);
+    setSavingBatch(true);
+    const res = await batchSetAbsensi(kegiatan.id, "hadir");
+    setSavingBatch(false);
+    if (!res.success) {
+      setErrorMsg(res.message || "Gagal memperbarui presensi massal.");
+    }
   };
 
   const handleExportCSV = () => {
@@ -101,6 +118,12 @@ export function PresensiModal({
         {!canEdit && (
           <div className="p-2.5 rounded-lg bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800 text-[11px] font-medium text-blue-700 dark:text-blue-300">
             Mode Lihat Saja: Anda login sebagai Warga sehingga tidak dapat mengubah daftar presensi.
+          </div>
+        )}
+
+        {errorMsg && (
+          <div className="p-2.5 rounded-lg bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 text-xs font-semibold text-rose-700 dark:text-rose-300">
+            {errorMsg}
           </div>
         )}
 
@@ -169,11 +192,12 @@ export function PresensiModal({
               <Button
                 variant="outline"
                 size="sm"
-                onClick={() => batchSetAbsensi(kegiatan.id, "hadir")}
+                disabled={savingBatch}
+                onClick={handleBatchHadir}
                 className="h-8 text-xs border-emerald-500/40 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50"
               >
                 <Check className="h-3 w-3 mr-1" />
-                Tandai Semua Hadir
+                {savingBatch ? "Menyimpan..." : "Tandai Semua Hadir"}
               </Button>
             )}
             <Button

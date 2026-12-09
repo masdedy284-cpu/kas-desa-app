@@ -75,11 +75,17 @@ function formatSupabaseWriteError(
   hasServiceRoleKey: boolean
 ): string {
   const raw = error?.message || "Gagal menyimpan data ke Supabase.";
+  if (error?.code === "23505") {
+    return `Data duplikat: nilai unik (misalnya NIK atau periode) sudah terdaftar. (${raw})`;
+  }
   const isRlsOrPerm =
     error?.code === "42501" ||
     /row-level security|permission denied/i.test(raw);
-  if (isRlsOrPerm && !hasServiceRoleKey) {
-    return "Database Supabase menolak penulisan karena kebijakan RLS aktif. Tambahkan SUPABASE_SERVICE_ROLE_KEY di .env.local atau environment server.";
+  if (isRlsOrPerm) {
+    if (!hasServiceRoleKey) {
+      return "Database Supabase menolak penulisan karena kebijakan RLS aktif. Tambahkan SUPABASE_SERVICE_ROLE_KEY di Environment Variables Vercel / .env.local lalu redeploy.";
+    }
+    return "Database Supabase menolak penulisan (RLS / izin ditolak). Pastikan nilai SUPABASE_SERVICE_ROLE_KEY di Vercel/server memakai key service_role, bukan anon key.";
   }
   return raw;
 }
@@ -187,6 +193,26 @@ async function seedDatabase(client: SupabaseClient, forceOverwrite: boolean) {
   ]);
 
   return results.find((r) => r.error)?.error || null;
+}
+
+export async function GET() {
+  const user = await getSessionUser();
+  if (!user) {
+    return NextResponse.json(
+      { success: false, message: "Sesi login tidak valid. Silakan masuk kembali." },
+      { status: 401 }
+    );
+  }
+  const { isConfigured, hasServiceRoleKey } = getSupabaseServerClient();
+  return NextResponse.json(
+    {
+      success: true,
+      role: user.role,
+      isConfigured,
+      hasServiceRoleKey,
+    },
+    { headers: { "Cache-Control": "no-store" } }
+  );
 }
 
 export async function POST(request: NextRequest) {
@@ -346,6 +372,7 @@ export async function POST(request: NextRequest) {
             }))
           );
           if (iErr) {
+            await client.from("warga").delete().eq("id", newWarga.id);
             return NextResponse.json(
               { success: false, message: formatSupabaseWriteError(iErr, hasServiceRoleKey) },
               { status: 500 }
