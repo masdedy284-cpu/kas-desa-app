@@ -9,6 +9,7 @@ import {
   TrendingUp,
   TrendingDown,
   CheckCircle2,
+  HeartHandshake,
   CalendarCheck,
 } from "lucide-react";
 
@@ -19,6 +20,9 @@ export function StatCards() {
     pemasukanBulanIni,
     pengeluaranBulanIni,
     iuranBulanIniPersen,
+    iuranSosialBulanIniPersen,
+    totalIuranSosialBulanIni,
+    totalIuranSosialTahunIni,
     tingkatKehadiranRataRata,
     wargaList,
   } = useStore();
@@ -69,7 +73,7 @@ export function StatCards() {
       },
     },
     {
-      title: "Kepatuhan Iuran Bulan Ini",
+      title: "Iuran Kas Bulanan",
       value: `${iuranBulanIniPersen}%`,
       subtitle: `${wargaList.filter((w) => w.status_iuran === "aktif").length} KK wajib iuran rutin`,
       icon: CheckCircle2,
@@ -78,6 +82,18 @@ export function StatCards() {
       indicator: {
         text: `${totalKK} KK terdata`,
         positive: true,
+      },
+    },
+    {
+      title: "Iuran Dana Sosial",
+      value: formatRupiah(totalIuranSosialTahunIni),
+      subtitle: `${currentMonthName}: ${formatRupiah(totalIuranSosialBulanIni)}`,
+      icon: HeartHandshake,
+      iconBg: "bg-teal-500/10 text-teal-600 dark:text-teal-400 dark:bg-teal-500/20",
+      borderAccent: "border-teal-500/30",
+      indicator: {
+        text: `${iuranSosialBulanIniPersen}% bln ini`,
+        positive: iuranSosialBulanIniPersen >= 50,
       },
     },
     {
@@ -95,7 +111,7 @@ export function StatCards() {
   ];
 
   return (
-    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4">
+    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-6 gap-4">
       {stats.map((stat, idx) => {
         const Icon = stat.icon;
         return (

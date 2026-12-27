@@ -34,6 +34,7 @@ interface PaymentModalProps {
   warga: Warga | null;
   bulan: number;
   tahun: number;
+  jenis?: "bulanan" | "sosial";
 }
 
 interface PaymentModalContentProps {
@@ -41,13 +42,27 @@ interface PaymentModalContentProps {
   warga: Warga;
   bulan: number;
   tahun: number;
+  jenis: "bulanan" | "sosial";
 }
 
-function PaymentModalContent({ onClose, warga, bulan, tahun }: PaymentModalContentProps) {
-  const { iuranList, updateIuranStatus, settings } = useStore();
+function PaymentModalContent({ onClose, warga, bulan, tahun, jenis }: PaymentModalContentProps) {
+  const {
+    iuranList,
+    iuranSosialList,
+    updateIuranStatus,
+    updateIuranSosialStatus,
+    settings,
+  } = useStore();
   const { canEdit } = useAuth();
 
-  const record: IuranBulanan | undefined = iuranList.find(
+  const isSosial = jenis === "sosial";
+  const activeIuranList = isSosial ? iuranSosialList : iuranList;
+  const defaultNominal = isSosial
+    ? settings.nominal_iuran_sosial || 5000
+    : settings.nominal_iuran_bulanan;
+  const kwitansiPrefix = isSosial ? "KW-SOS" : "KW";
+
+  const record: IuranBulanan | undefined = activeIuranList.find(
     (i) => i.warga_id === warga.id && i.tahun === tahun && i.bulan === bulan
   );
 
@@ -56,7 +71,7 @@ function PaymentModalContent({ onClose, warga, bulan, tahun }: PaymentModalConte
     if (warga.status_iuran === "lansia" || warga.status_iuran === "keringanan") return "bebas";
     return canEdit ? "lunas" : "belum";
   });
-  const [nominal, setNominal] = useState<number>(() => record?.nominal || settings.nominal_iuran_bulanan);
+  const [nominal, setNominal] = useState<number>(() => record?.nominal || defaultNominal);
   const [metodeBayar, setMetodeBayar] = useState<MetodePembayaran>(() => record?.metode_bayar || "tunai");
   const [tanggalBayar, setTanggalBayar] = useState<string>(
     () => record?.tanggal_bayar || getLocalDateString()
@@ -68,14 +83,16 @@ function PaymentModalContent({ onClose, warga, bulan, tahun }: PaymentModalConte
   const handleSave = async () => {
     if (!canEdit || saving) return;
     setErrorMsg(null);
-    const validNominal = status === "lunas" ? Math.max(0, Number(nominal) || 0) : Number(nominal) || settings.nominal_iuran_bulanan;
+    const validNominal =
+      status === "lunas" ? Math.max(0, Number(nominal) || 0) : Number(nominal) || defaultNominal;
     if (status === "lunas" && validNominal <= 0) {
       setErrorMsg("Nominal pembayaran harus lebih besar dari 0.");
       return;
     }
 
     setSaving(true);
-    const res = await updateIuranStatus({
+    const updater = isSosial ? updateIuranSosialStatus : updateIuranStatus;
+    const res = await updater({
       wargaId: warga.id,
       tahun,
       bulan,
@@ -88,7 +105,12 @@ function PaymentModalContent({ onClose, warga, bulan, tahun }: PaymentModalConte
     setSaving(false);
 
     if (!res.success) {
-      setErrorMsg(res.message || "Gagal menyimpan status pembayaran iuran.");
+      setErrorMsg(
+        res.message ||
+          (isSosial
+            ? "Gagal menyimpan status pembayaran iuran dana sosial."
+            : "Gagal menyimpan status pembayaran iuran.")
+      );
       return;
     }
 
@@ -103,16 +125,16 @@ function PaymentModalContent({ onClose, warga, bulan, tahun }: PaymentModalConte
     const maxBulan = getMaxBulanTagihan(tahun, settings.tahun_aktif);
     const unpaidItems = getUnpaidMonthsForWarga({
       warga,
-      iuranList,
+      iuranList: activeIuranList,
       tahun,
       maxBulan: Math.max(maxBulan, bulan),
-      nominalDefault: settings.nominal_iuran_bulanan,
+      nominalDefault: defaultNominal,
     });
 
     const itemsToBill =
       unpaidItems.length > 0
         ? unpaidItems
-        : [{ bulan, nominal: Number(nominal) || settings.nominal_iuran_bulanan }];
+        : [{ bulan, nominal: Number(nominal) || defaultNominal }];
 
     const message = buildTagihanWaMessage({
       warga,
@@ -120,6 +142,7 @@ function PaymentModalContent({ onClose, warga, bulan, tahun }: PaymentModalConte
       tahun,
       settings,
       paymentNote: getSavedWaPaymentNote(),
+      jenis,
     });
     const url = buildWhatsAppUrl(warga.no_hp, message);
     if (!url) {
@@ -239,7 +262,7 @@ function PaymentModalContent({ onClose, warga, bulan, tahun }: PaymentModalConte
                   disabled={!canEdit}
                   value={nominal}
                   onChange={(e) => setNominal(Number(e.target.value))}
-                  placeholder={String(settings.nominal_iuran_bulanan)}
+                  placeholder={String(defaultNominal)}
                   className="font-semibold"
                 />
               </div>
@@ -326,7 +349,7 @@ function PaymentModalContent({ onClose, warga, bulan, tahun }: PaymentModalConte
             <div className="flex items-center justify-between font-bold text-emerald-800 dark:text-emerald-300 mb-2">
               <span className="flex items-center gap-1.5">
                 <Receipt className="h-3.5 w-3.5" />
-                Bukti Kwitansi Digital #{record?.kwitansi_no || `KW-${tahun}-${String(bulan).padStart(2, "0")}-${warga.id.toUpperCase()}`}
+                Bukti Kwitansi Digital #{record?.kwitansi_no || `${kwitansiPrefix}-${tahun}-${String(bulan).padStart(2, "0")}-${warga.id.toUpperCase()}`}
               </span>
               <button
                 type="button"
@@ -389,9 +412,12 @@ export function PaymentModal({
   warga,
   bulan,
   tahun,
+  jenis = "bulanan",
 }: PaymentModalProps) {
   const { canEdit } = useAuth();
   if (!isOpen || !warga) return null;
+
+  const isSosial = jenis === "sosial";
 
   return (
     <Modal
@@ -399,18 +425,27 @@ export function PaymentModal({
       onClose={onClose}
       title={
         <div className="flex items-center gap-2">
-          <Receipt className="h-5 w-5 text-emerald-600" />
-          <span>{canEdit ? "Konfirmasi Iuran Warga" : "Detail Iuran Warga"}</span>
+          <Receipt className={`h-5 w-5 ${isSosial ? "text-teal-600" : "text-emerald-600"}`} />
+          <span>
+            {isSosial
+              ? canEdit
+                ? "Konfirmasi Iuran Dana Sosial"
+                : "Detail Iuran Dana Sosial"
+              : canEdit
+              ? "Konfirmasi Iuran Kas Bulanan"
+              : "Detail Iuran Kas Bulanan"}
+          </span>
         </div>
       }
       description={`Periode ${formatMonthName(bulan - 1)} ${tahun}`}
       maxWidth="md"
     >
       <PaymentModalContent
-        key={`${warga.id}-${tahun}-${bulan}`}
+        key={`${jenis}-${warga.id}-${tahun}-${bulan}`}
         warga={warga}
         bulan={bulan}
         tahun={tahun}
+        jenis={jenis}
         onClose={onClose}
       />
     </Modal>

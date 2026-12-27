@@ -25,6 +25,7 @@ export const initialSettings: DesaSettings = {
   bendahara: "Ahmad Fauzi, S.E.",
   sekretaris: "Dian Wahyuni, S.Kom",
   nominal_iuran_bulanan: 35000,
+  nominal_iuran_sosial: 5000,
   tahun_aktif: 2026,
 };
 
@@ -260,6 +261,55 @@ initialWarga.forEach((w) => {
   }
 });
 
+// Generate initial social fund dues records for 2026 (Rp 5.000 / bulan)
+export const initialIuranSosial: IuranBulanan[] = [];
+
+initialWarga.forEach((w) => {
+  for (let bulan = 1; bulan <= 12; bulan++) {
+    let status: "lunas" | "belum" | "bebas" = "belum";
+    let tanggal_bayar: string | null = null;
+    let metode_bayar: "tunai" | "transfer" | "qris" | null = null;
+    let kwitansi_no: string | undefined = undefined;
+
+    if (w.status_iuran === "lansia" || w.status_iuran === "keringanan") {
+      status = "bebas";
+    } else {
+      if (bulan <= 10) {
+        const isPaid = (parseInt(w.id.replace("w-", "")) + bulan) % 6 !== 0;
+        if (isPaid) {
+          status = "lunas";
+          const day = Math.min(28, (parseInt(w.id.replace("w-", "")) * 3) % 25 + 1);
+          tanggal_bayar = `2026-${String(bulan).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+          metode_bayar = bulan % 3 === 0 ? "qris" : bulan % 2 === 0 ? "transfer" : "tunai";
+          kwitansi_no = `KW-SOS-2026-${String(bulan).padStart(2, "0")}-${w.id.toUpperCase()}`;
+        }
+      } else if (bulan === 11) {
+        const isPaid = (parseInt(w.id.replace("w-", "")) % 2) === 1;
+        if (isPaid) {
+          status = "lunas";
+          tanggal_bayar = `2026-11-05`;
+          metode_bayar = "tunai";
+          kwitansi_no = `KW-SOS-2026-11-${w.id.toUpperCase()}`;
+        }
+      }
+    }
+
+    initialIuranSosial.push({
+      id: `iuran-sosial-${w.id}-${bulan}-2026`,
+      warga_id: w.id,
+      tahun: 2026,
+      bulan,
+      nominal: 5000,
+      status,
+      tanggal_bayar,
+      metode_bayar,
+      catatan: status === "lunas" ? "Lunas iuran dana sosial" : status === "bebas" ? "Bebas iuran dana sosial" : undefined,
+      dicatat_oleh: status === "lunas" ? "Ahmad Fauzi (Bendahara)" : undefined,
+      kwitansi_no,
+    });
+  }
+});
+
 export const initialTransaksi: TransaksiKas[] = [
   {
     id: "tx-01",
@@ -275,7 +325,7 @@ export const initialTransaksi: TransaksiKas[] = [
     id: "tx-02",
     tanggal: "2026-01-20",
     tipe: "pemasukan",
-    kategori: "Iuran Bulanan",
+    kategori: "Iuran Kas Bulanan",
     nominal: 455000,
     uraian: "Penerimaan iuran warga bulan Januari 2026 (13 KK)",
     penanggung_jawab: "Ahmad Fauzi (Bendahara)",
@@ -345,7 +395,7 @@ export const initialTransaksi: TransaksiKas[] = [
     id: "tx-09",
     tanggal: "2026-11-02",
     tipe: "pemasukan",
-    kategori: "Iuran Bulanan",
+    kategori: "Iuran Kas Bulanan",
     nominal: 490000,
     uraian: "Penerimaan iuran warga bulan November 2026 (Tahap 1)",
     penanggung_jawab: "Ahmad Fauzi (Bendahara)",

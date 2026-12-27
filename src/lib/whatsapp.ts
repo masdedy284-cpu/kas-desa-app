@@ -137,10 +137,12 @@ export function buildTagihanWaMessage(params: {
   tahun: number;
   settings: DesaSettings;
   paymentNote?: string;
+  jenis?: "bulanan" | "sosial";
 }): string {
-  const { warga, unpaidItems, tahun, settings, paymentNote } = params;
+  const { warga, unpaidItems, tahun, settings, paymentNote, jenis = "bulanan" } = params;
   const blok = warga.blok || warga.rt || "-";
   const totalAmount = unpaidItems.reduce((sum, item) => sum + item.nominal, 0);
+  const labelIuran = jenis === "sosial" ? "iuran dana sosial" : "iuran kas bulanan";
 
   const monthLines = unpaidItems
     .map(
@@ -153,7 +155,7 @@ export function buildTagihanWaMessage(params: {
     `Assalamu'alaikum / Selamat pagi/siang,`,
     `Yth. Bapak/Ibu *${warga.nama}* (${blok}),`,
     ``,
-    `Kami dari pengurus kas lingkungan *${settings.nama_desa}* izin mengingatkan tagihan iuran warga tahun *${tahun}* yang belum tercatat lunas:`,
+    `Kami dari pengurus kas lingkungan *${settings.nama_desa}* izin mengingatkan tagihan ${labelIuran} tahun *${tahun}* yang belum tercatat lunas:`,
     ``,
     monthLines,
     ``,

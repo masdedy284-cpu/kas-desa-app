@@ -25,6 +25,7 @@ import {
   initialSettings,
   initialWarga,
   initialIuran,
+  initialIuranSosial,
   initialTransaksi,
   initialKegiatan,
   initialAbsensi,
@@ -48,6 +49,17 @@ interface StoreContextType {
   deleteWarga: (id: string) => Promise<StoreActionResult>;
   iuranList: IuranBulanan[];
   updateIuranStatus: (params: {
+    wargaId: string;
+    tahun: number;
+    bulan: number;
+    status: StatusPembayaran;
+    nominal?: number;
+    metodeBayar?: MetodePembayaran | null;
+    tanggalBayar?: string | null;
+    catatan?: string;
+  }) => Promise<StoreActionResult>;
+  iuranSosialList: IuranBulanan[];
+  updateIuranSosialStatus: (params: {
     wargaId: string;
     tahun: number;
     bulan: number;
@@ -81,6 +93,9 @@ interface StoreContextType {
   pemasukanBulanIni: number;
   pengeluaranBulanIni: number;
   iuranBulanIniPersen: number;
+  iuranSosialBulanIniPersen: number;
+  totalIuranSosialBulanIni: number;
+  totalIuranSosialTahunIni: number;
   tingkatKehadiranRataRata: number;
 }
 
@@ -90,6 +105,7 @@ const STORAGE_KEYS = {
   SETTINGS: "vdp_desa_settings_v2",
   WARGA: "vdp_desa_warga_v2",
   IURAN: "vdp_desa_iuran_v2",
+  IURAN_SOSIAL: "vdp_desa_iuran_sosial_v1",
   TRANSAKSI: "vdp_desa_transaksi_v2",
   KEGIATAN: "vdp_desa_kegiatan_v2",
   ABSENSI: "vdp_desa_absensi_v2",
@@ -101,6 +117,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [settings, setSettings] = useState<DesaSettings>(initialSettings);
   const [wargaList, setWargaList] = useState<Warga[]>(initialWarga);
   const [iuranList, setIuranList] = useState<IuranBulanan[]>(initialIuran);
+  const [iuranSosialList, setIuranSosialList] = useState<IuranBulanan[]>(initialIuranSosial);
   const [transaksiList, setTransaksiList] = useState<TransaksiKas[]>(initialTransaksi);
   const [kegiatanList, setKegiatanList] = useState<KegiatanDesa[]>(initialKegiatan);
   const [absensiList, setAbsensiList] = useState<AbsensiRecord[]>(initialAbsensi);
@@ -114,6 +131,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const settingsRef = useRef(settings);
   const wargaListRef = useRef(wargaList);
   const iuranListRef = useRef(iuranList);
+  const iuranSosialListRef = useRef(iuranSosialList);
   const transaksiListRef = useRef(transaksiList);
   const kegiatanListRef = useRef(kegiatanList);
   const absensiListRef = useRef(absensiList);
@@ -197,6 +215,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       const [
         { data: dbWarga, error: wargaErr },
         { data: dbIuran, error: iuranErr },
+        { data: dbIuranSosial, error: iuranSosialErr },
         { data: dbTransaksi, error: txErr },
         { data: dbKegiatan, error: kgErr },
         { data: dbAbsensi, error: absErr },
@@ -204,6 +223,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       ] = await Promise.all([
         supabase.from("warga").select("*").order("nama"),
         supabase.from("iuran_bulanan").select("*"),
+        supabase.from("iuran_dana_sosial").select("*"),
         supabase.from("transaksi_kas").select("*").order("tanggal", { ascending: false }),
         supabase.from("kegiatan_desa").select("*").order("tanggal", { ascending: false }),
         supabase.from("absensi_kegiatan").select("*"),
@@ -213,6 +233,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       if (wargaErr || iuranErr || txErr || kgErr || absErr) {
         console.warn("Supabase fetch warning:", { wargaErr, iuranErr, txErr, kgErr, absErr, setErr });
         return false;
+      }
+
+      if (iuranSosialErr) {
+        console.warn("Supabase iuran_dana_sosial fetch warning (pastikan SQL migrasi sudah dijalankan):", iuranSosialErr);
       }
 
       // Check if DB is completely empty (first time setup - Bendahara only)
@@ -262,6 +286,24 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         }));
         iuranListRef.current = mappedIuran;
         setIuranList(mappedIuran);
+      }
+
+      if (!iuranSosialErr && dbIuranSosial) {
+        const mappedIuranSosial: IuranBulanan[] = dbIuranSosial.map((i) => ({
+          id: i.id,
+          warga_id: i.warga_id,
+          tahun: Number(i.tahun),
+          bulan: Number(i.bulan),
+          nominal: Number(i.nominal),
+          status: i.status,
+          tanggal_bayar: i.tanggal_bayar,
+          metode_bayar: i.metode_bayar,
+          catatan: i.catatan || "",
+          dicatat_oleh: i.dicatat_oleh || "",
+          kwitansi_no: i.kwitansi_no || "",
+        }));
+        iuranSosialListRef.current = mappedIuranSosial;
+        setIuranSosialList(mappedIuranSosial);
       }
 
       if (dbTransaksi) {
@@ -323,6 +365,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           sekretaris: dbSettings.sekretaris || settingsRef.current.sekretaris,
           nominal_iuran_bulanan:
             Number(dbSettings.nominal_iuran_bulanan) || settingsRef.current.nominal_iuran_bulanan,
+          nominal_iuran_sosial:
+            Number(dbSettings.nominal_iuran_sosial) ||
+            settingsRef.current.nominal_iuran_sosial ||
+            initialSettings.nominal_iuran_sosial,
           tahun_aktif: Number(dbSettings.tahun_aktif) || settingsRef.current.tahun_aktif,
           blok_list: settingsRef.current.blok_list || BLOK_OPTIONS,
           rt_list: settingsRef.current.rt_list || BLOK_OPTIONS,
@@ -350,7 +396,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       try {
         const storedSettings = localStorage.getItem(STORAGE_KEYS.SETTINGS);
         if (storedSettings) {
-          const parsed = JSON.parse(storedSettings);
+          const parsed = { ...initialSettings, ...JSON.parse(storedSettings) };
           settingsRef.current = parsed;
           setSettings(parsed);
         }
@@ -367,6 +413,13 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           const parsed = JSON.parse(storedIuran);
           iuranListRef.current = parsed;
           setIuranList(parsed);
+        }
+
+        const storedIuranSosial = localStorage.getItem(STORAGE_KEYS.IURAN_SOSIAL);
+        if (storedIuranSosial) {
+          const parsed = JSON.parse(storedIuranSosial);
+          iuranSosialListRef.current = parsed;
+          setIuranSosialList(parsed);
         }
 
         const storedTransaksi = localStorage.getItem(STORAGE_KEYS.TRANSAKSI);
@@ -417,6 +470,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         .channel("kas-desa-realtime-channel")
         .on("postgres_changes", { event: "*", schema: "public", table: "warga" }, scheduleReload)
         .on("postgres_changes", { event: "*", schema: "public", table: "iuran_bulanan" }, scheduleReload)
+        .on("postgres_changes", { event: "*", schema: "public", table: "iuran_dana_sosial" }, scheduleReload)
         .on("postgres_changes", { event: "*", schema: "public", table: "transaksi_kas" }, scheduleReload)
         .on("postgres_changes", { event: "*", schema: "public", table: "kegiatan_desa" }, scheduleReload)
         .on("postgres_changes", { event: "*", schema: "public", table: "absensi_kegiatan" }, scheduleReload)
@@ -473,6 +527,16 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   }, [iuranList]);
 
   useEffect(() => {
+    iuranSosialListRef.current = iuranSosialList;
+    if (!hasHydratedRef.current) return;
+    try {
+      localStorage.setItem(STORAGE_KEYS.IURAN_SOSIAL, JSON.stringify(iuranSosialList));
+    } catch (e) {
+      console.error(e);
+    }
+  }, [iuranSosialList]);
+
+  useEffect(() => {
     transaksiListRef.current = transaksiList;
     if (!hasHydratedRef.current) return;
     try {
@@ -515,10 +579,11 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const addWarga = async (data: Omit<Warga, "id">): Promise<StoreActionResult> => {
     const activeSettings = settingsRef.current;
-    const res = await callStoreApi<{ warga: Warga; dues: IuranBulanan[] }>("addWarga", {
+    const res = await callStoreApi<{ warga: Warga; dues: IuranBulanan[]; duesSosial?: IuranBulanan[] }>("addWarga", {
       ...data,
       tahun_aktif: activeSettings.tahun_aktif,
       nominal_iuran_bulanan: activeSettings.nominal_iuran_bulanan,
+      nominal_iuran_sosial: activeSettings.nominal_iuran_sosial,
     });
     if (!res.success || !res.data) return res;
 
@@ -529,6 +594,12 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const nextIuranList = [...iuranListRef.current, ...res.data.dues];
     iuranListRef.current = nextIuranList;
     setIuranList(nextIuranList);
+
+    if (res.data.duesSosial && res.data.duesSosial.length > 0) {
+      const nextIuranSosialList = [...iuranSosialListRef.current, ...res.data.duesSosial];
+      iuranSosialListRef.current = nextIuranSosialList;
+      setIuranSosialList(nextIuranSosialList);
+    }
     return { success: true };
   };
 
@@ -550,10 +621,12 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
     wargaListRef.current = wargaListRef.current.filter((w) => w.id !== id);
     iuranListRef.current = iuranListRef.current.filter((i) => i.warga_id !== id);
+    iuranSosialListRef.current = iuranSosialListRef.current.filter((i) => i.warga_id !== id);
     absensiListRef.current = absensiListRef.current.filter((a) => a.warga_id !== id);
 
     setWargaList(wargaListRef.current);
     setIuranList(iuranListRef.current);
+    setIuranSosialList(iuranSosialListRef.current);
     setAbsensiList(absensiListRef.current);
     return { success: true };
   };
@@ -656,6 +729,75 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       transaksiListRef.current = nextTx;
       setTransaksiList(nextTx);
     }
+    return { success: true };
+  };
+
+  const updateIuranSosialStatus = async ({
+    wargaId,
+    tahun,
+    bulan,
+    status,
+    nominal,
+    metodeBayar,
+    tanggalBayar,
+    catatan,
+  }: {
+    wargaId: string;
+    tahun: number;
+    bulan: number;
+    status: StatusPembayaran;
+    nominal?: number;
+    metodeBayar?: MetodePembayaran | null;
+    tanggalBayar?: string | null;
+    catatan?: string;
+  }): Promise<StoreActionResult> => {
+    const activeSettings = settingsRef.current;
+    const warga = wargaListRef.current.find((w) => w.id === wargaId);
+    const prevIuran = iuranSosialListRef.current;
+    const existingRecord =
+      prevIuran.find((i) => i.warga_id === wargaId && i.tahun === tahun && i.bulan === bulan) ||
+      null;
+    const currentSaldo = transaksiListRef.current.reduce((acc, t) => {
+      return t.tipe === "pemasukan" ? acc + t.nominal : acc - t.nominal;
+    }, 0);
+
+    const res = await callStoreApi<{ iuran: IuranBulanan; transaksi: TransaksiKas | null }>(
+      "updateIuranSosialStatus",
+      {
+        wargaId,
+        tahun,
+        bulan,
+        status,
+        nominal,
+        metodeBayar,
+        tanggalBayar,
+        catatan,
+        existingRecord,
+        wargaNama: warga?.nama || "Warga",
+        bendaharaName: activeSettings.bendahara,
+        nominalDefault: activeSettings.nominal_iuran_sosial,
+        current_saldo: currentSaldo,
+      }
+    );
+    if (!res.success || !res.data) return res;
+
+    const savedIuran = res.data.iuran;
+    const existingIdx = prevIuran.findIndex(
+      (i) => i.warga_id === wargaId && i.tahun === tahun && i.bulan === bulan
+    );
+    const nextIuran =
+      existingIdx >= 0
+        ? prevIuran.map((item, idx) => (idx === existingIdx ? savedIuran : item))
+        : [...prevIuran, savedIuran];
+    iuranSosialListRef.current = nextIuran;
+    setIuranSosialList(nextIuran);
+
+    if (res.data.transaksi) {
+      const nextTx = [...transaksiListRef.current, res.data.transaksi];
+      transaksiListRef.current = nextTx;
+      setTransaksiList(nextTx);
+    }
+
     return { success: true };
   };
 
@@ -763,6 +905,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     settingsRef.current = initialSettings;
     wargaListRef.current = initialWarga;
     iuranListRef.current = initialIuran;
+    iuranSosialListRef.current = initialIuranSosial;
     transaksiListRef.current = initialTransaksi;
     kegiatanListRef.current = initialKegiatan;
     absensiListRef.current = initialAbsensi;
@@ -770,6 +913,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setSettings(initialSettings);
     setWargaList(initialWarga);
     setIuranList(initialIuran);
+    setIuranSosialList(initialIuranSosial);
     setTransaksiList(initialTransaksi);
     setKegiatanList(initialKegiatan);
     setAbsensiList(initialAbsensi);
@@ -867,6 +1011,23 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     ? Math.round((paidDuesThisMonth / activeWarga.length) * 100)
     : 0;
 
+  const paidSosialThisMonthRecords = iuranSosialList.filter(
+    (i) =>
+      i.tahun === currentYear &&
+      i.bulan === currentMonth &&
+      i.status === "lunas"
+  );
+  const iuranSosialBulanIniPersen = activeWarga.length > 0
+    ? Math.round((paidSosialThisMonthRecords.length / activeWarga.length) * 100)
+    : 0;
+  const totalIuranSosialBulanIni = paidSosialThisMonthRecords.reduce(
+    (sum, i) => sum + i.nominal,
+    0
+  );
+  const totalIuranSosialTahunIni = iuranSosialList
+    .filter((i) => i.tahun === currentYear && i.status === "lunas")
+    .reduce((sum, i) => sum + i.nominal, 0);
+
   const totalPresensiRecords = absensiList.length;
   const totalHadir = absensiList.filter((a) => a.status === "hadir").length;
   const tingkatKehadiranRataRata = totalPresensiRecords > 0
@@ -884,6 +1045,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         deleteWarga,
         iuranList,
         updateIuranStatus,
+        iuranSosialList,
+        updateIuranSosialStatus,
         transaksiList,
         addTransaksi,
         updateTransaksi,
@@ -907,6 +1070,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         pemasukanBulanIni,
         pengeluaranBulanIni,
         iuranBulanIniPersen,
+        iuranSosialBulanIniPersen,
+        totalIuranSosialBulanIni,
+        totalIuranSosialTahunIni,
         tingkatKehadiranRataRata,
       }}
     >

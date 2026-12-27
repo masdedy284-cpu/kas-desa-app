@@ -35,6 +35,23 @@ CREATE TABLE IF NOT EXISTS iuran_bulanan (
     CONSTRAINT unique_warga_bulan_tahun UNIQUE (warga_id, tahun, bulan)
 );
 
+-- 2b. Tabel Rekap Iuran Dana Sosial Warga
+CREATE TABLE IF NOT EXISTS iuran_dana_sosial (
+    id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
+    warga_id TEXT REFERENCES warga(id) ON DELETE CASCADE,
+    tahun INTEGER NOT NULL,
+    bulan INTEGER NOT NULL CHECK (bulan BETWEEN 1 AND 12),
+    nominal NUMERIC(12, 2) NOT NULL DEFAULT 5000,
+    status VARCHAR(20) NOT NULL DEFAULT 'belum' CHECK (status IN ('lunas', 'belum', 'bebas')),
+    tanggal_bayar DATE,
+    metode_bayar VARCHAR(20) CHECK (metode_bayar IN ('tunai', 'transfer', 'qris')),
+    catatan TEXT,
+    dicatat_oleh VARCHAR(100),
+    kwitansi_no VARCHAR(50),
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL,
+    CONSTRAINT unique_sosial_warga_bulan_tahun UNIQUE (warga_id, tahun, bulan)
+);
+
 -- 3. Tabel Transaksi Kas Sosial (Buku Kas Umum)
 CREATE TABLE IF NOT EXISTS transaksi_kas (
     id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
@@ -87,18 +104,23 @@ CREATE TABLE IF NOT EXISTS pengaturan_desa (
     bendahara VARCHAR(150) DEFAULT 'Ahmad Fauzi, S.E.',
     sekretaris VARCHAR(150) DEFAULT 'Dian Wahyuni, S.Kom',
     nominal_iuran_bulanan NUMERIC(10, 2) DEFAULT 35000,
+    nominal_iuran_sosial NUMERIC(10, 2) DEFAULT 5000,
     tahun_aktif INTEGER DEFAULT 2026,
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
 );
 
+-- Pastikan kolom nominal_iuran_sosial tersedia pada database lama
+ALTER TABLE pengaturan_desa ADD COLUMN IF NOT EXISTS nominal_iuran_sosial NUMERIC(10, 2) DEFAULT 5000;
+
 -- Insert row default pengaturan desa jika belum ada
-INSERT INTO pengaturan_desa (id, nama_desa, dusun, kecamatan, kabupaten, provinsi, kepala_desa, bendahara, sekretaris, nominal_iuran_bulanan, tahun_aktif)
-VALUES (1, 'Villa Danupayan Permai', 'Villa Danupayan Permai', 'Kecamatan Bulu', 'Kabupaten Temanggung', 'Jawa Tengah', 'Drs. H. Mulyono', 'Ahmad Fauzi, S.E.', 'Dian Wahyuni, S.Kom', 35000, 2026)
+INSERT INTO pengaturan_desa (id, nama_desa, dusun, kecamatan, kabupaten, provinsi, kepala_desa, bendahara, sekretaris, nominal_iuran_bulanan, nominal_iuran_sosial, tahun_aktif)
+VALUES (1, 'Villa Danupayan Permai', 'Villa Danupayan Permai', 'Kecamatan Bulu', 'Kabupaten Temanggung', 'Jawa Tengah', 'Drs. H. Mulyono', 'Ahmad Fauzi, S.E.', 'Dian Wahyuni, S.Kom', 35000, 5000, 2026)
 ON CONFLICT (id) DO NOTHING;
 
 -- Enable Row Level Security (RLS)
 ALTER TABLE warga ENABLE ROW LEVEL SECURITY;
 ALTER TABLE iuran_bulanan ENABLE ROW LEVEL SECURITY;
+ALTER TABLE iuran_dana_sosial ENABLE ROW LEVEL SECURITY;
 ALTER TABLE transaksi_kas ENABLE ROW LEVEL SECURITY;
 ALTER TABLE kegiatan_desa ENABLE ROW LEVEL SECURITY;
 ALTER TABLE absensi_kegiatan ENABLE ROW LEVEL SECURITY;
@@ -116,6 +138,9 @@ DROP POLICY IF EXISTS "Public Insert/Update iuran_bulanan" ON iuran_bulanan;
 DROP POLICY IF EXISTS "Public All iuran_bulanan" ON iuran_bulanan;
 DROP POLICY IF EXISTS "Public Read Only iuran_bulanan" ON iuran_bulanan;
 CREATE POLICY "Public Read Only iuran_bulanan" ON iuran_bulanan FOR SELECT USING (true);
+
+DROP POLICY IF EXISTS "Public Read Only iuran_dana_sosial" ON iuran_dana_sosial;
+CREATE POLICY "Public Read Only iuran_dana_sosial" ON iuran_dana_sosial FOR SELECT USING (true);
 
 DROP POLICY IF EXISTS "Public Read transaksi_kas" ON transaksi_kas;
 DROP POLICY IF EXISTS "Public Insert/Update transaksi_kas" ON transaksi_kas;
@@ -144,16 +169,22 @@ CREATE POLICY "Public Read Only pengaturan_desa" ON pengaturan_desa FOR SELECT U
 -- Indexes untuk akselerasi query matriks iuran dan rekap absensi
 CREATE INDEX IF NOT EXISTS idx_iuran_tahun_bulan ON iuran_bulanan(tahun, bulan);
 CREATE INDEX IF NOT EXISTS idx_iuran_warga_id ON iuran_bulanan(warga_id);
+CREATE INDEX IF NOT EXISTS idx_iuran_sosial_tahun_bulan ON iuran_dana_sosial(tahun, bulan);
+CREATE INDEX IF NOT EXISTS idx_iuran_sosial_warga_id ON iuran_dana_sosial(warga_id);
 CREATE INDEX IF NOT EXISTS idx_transaksi_tanggal ON transaksi_kas(tanggal);
 CREATE INDEX IF NOT EXISTS idx_absensi_kegiatan_id ON absensi_kegiatan(kegiatan_id);
 
 -- Batasi hak akses role anon & authenticated hanya SELECT (penulisan hanya via service_role di server Next.js)
-GRANT USAGE ON SCHEMA public TO anon, authenticated;
+GRANT USAGE ON SCHEMA public TO anon, authenticated, service_role;
 REVOKE ALL ON ALL TABLES IN SCHEMA public FROM anon, authenticated;
 REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM anon, authenticated;
 GRANT SELECT ON ALL TABLES IN SCHEMA public TO anon, authenticated;
+GRANT ALL ON ALL TABLES IN SCHEMA public TO service_role;
+GRANT ALL ON ALL SEQUENCES IN SCHEMA public TO service_role;
 ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON TABLES FROM anon, authenticated;
 ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO anon, authenticated;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO service_role;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON SEQUENCES TO service_role;
 
 -- Aktifkan Supabase Realtime Replication agar perubahan data otomatis sinkron ke perangkat lain secara live
 DO $$
@@ -164,6 +195,10 @@ BEGIN
   END;
   BEGIN
     ALTER PUBLICATION supabase_realtime ADD TABLE iuran_bulanan;
+  EXCEPTION WHEN duplicate_object THEN NULL;
+  END;
+  BEGIN
+    ALTER PUBLICATION supabase_realtime ADD TABLE iuran_dana_sosial;
   EXCEPTION WHEN duplicate_object THEN NULL;
   END;
   BEGIN

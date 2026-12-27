@@ -31,9 +31,19 @@ import {
   MessageCircle,
 } from "lucide-react";
 
-export function IuranRekapTable() {
-  const { wargaList, iuranList, settings } = useStore();
+interface IuranRekapTableProps {
+  jenis?: "bulanan" | "sosial";
+}
+
+export function IuranRekapTable({ jenis = "bulanan" }: IuranRekapTableProps) {
+  const { wargaList, iuranList, iuranSosialList, settings } = useStore();
   const { canEdit } = useAuth();
+
+  const isSosial = jenis === "sosial";
+  const activeIuranList = isSosial ? iuranSosialList : iuranList;
+  const defaultNominal = isSosial
+    ? settings.nominal_iuran_sosial || 5000
+    : settings.nominal_iuran_bulanan;
 
   const [selectedYear, setSelectedYear] = useState<number>(settings.tahun_aktif);
   const [selectedBlok, setSelectedBlok] = useState<string>("ALL");
@@ -61,14 +71,14 @@ export function IuranRekapTable() {
     for (let y = minYear; y <= maxYear; y++) {
       years.add(y);
     }
-    iuranList.forEach((i) => {
+    activeIuranList.forEach((i) => {
       if (i.tahun) years.add(i.tahun);
     });
     if (settings.tahun_aktif) years.add(settings.tahun_aktif);
     if (selectedYear) years.add(selectedYear);
 
     return Array.from(years).sort((a, b) => a - b);
-  }, [settings.tahun_aktif, selectedYear, iuranList]);
+  }, [settings.tahun_aktif, selectedYear, activeIuranList]);
 
   // Filtered residents
   const filteredWarga = useMemo(() => {
@@ -85,10 +95,10 @@ export function IuranRekapTable() {
       if (filterStatus === "menunggak") {
         const unpaid = getUnpaidMonthsForWarga({
           warga: w,
-          iuranList,
+          iuranList: activeIuranList,
           tahun: selectedYear,
           maxBulan: maxBulanTagihan,
-          nominalDefault: settings.nominal_iuran_bulanan,
+          nominalDefault: defaultNominal,
         });
         if (unpaid.length === 0) return false;
       }
@@ -104,24 +114,24 @@ export function IuranRekapTable() {
 
       return true;
     });
-  }, [wargaList, selectedBlok, filterStatus, searchQuery, iuranList, selectedYear, maxBulanTagihan, settings.nominal_iuran_bulanan]);
+  }, [wargaList, selectedBlok, filterStatus, searchQuery, activeIuranList, selectedYear, maxBulanTagihan, defaultNominal]);
 
   const unpaidByWargaId = useMemo(() => {
     const map = new Map<string, ReturnType<typeof getUnpaidMonthsForWarga>>();
     for (const w of filteredWarga) {
       const items = getUnpaidMonthsForWarga({
         warga: w,
-        iuranList,
+        iuranList: activeIuranList,
         tahun: selectedYear,
         maxBulan: maxBulanTagihan,
-        nominalDefault: settings.nominal_iuran_bulanan,
+        nominalDefault: defaultNominal,
       });
       if (items.length > 0) {
         map.set(w.id, items);
       }
     }
     return map;
-  }, [filteredWarga, iuranList, selectedYear, maxBulanTagihan, settings.nominal_iuran_bulanan]);
+  }, [filteredWarga, activeIuranList, selectedYear, maxBulanTagihan, defaultNominal]);
 
   const handleQuickTagihWa = (warga: Warga) => {
     const unpaidItems = unpaidByWargaId.get(warga.id);
@@ -133,6 +143,7 @@ export function IuranRekapTable() {
       tahun: selectedYear,
       settings,
       paymentNote: getSavedWaPaymentNote(),
+      jenis,
     });
     const url = buildWhatsAppUrl(warga.no_hp, message);
     if (!url) {
@@ -151,14 +162,14 @@ export function IuranRekapTable() {
 
   // Helper to get dues record for cell
   const getDuesRecord = (wargaId: string, bulan: number): IuranBulanan | undefined => {
-    return iuranList.find(
+    return activeIuranList.find(
       (i) => i.warga_id === wargaId && i.tahun === selectedYear && i.bulan === bulan
     );
   };
 
   // Calculate annual total for resident
   const calculateAnnualTotal = (wargaId: string): number => {
-    return iuranList
+    return activeIuranList
       .filter((i) => i.warga_id === wargaId && i.tahun === selectedYear && i.status === "lunas")
       .reduce((sum, i) => sum + i.nominal, 0);
   };
@@ -168,14 +179,14 @@ export function IuranRekapTable() {
     const totals: { [key: number]: number } = {};
     for (let b = 1; b <= 12; b++) {
       totals[b] = filteredWarga.reduce((sum, w) => {
-        const rec = iuranList.find(
+        const rec = activeIuranList.find(
           (i) => i.warga_id === w.id && i.tahun === selectedYear && i.bulan === b
         );
         return rec?.status === "lunas" ? sum + rec.nominal : sum;
       }, 0);
     }
     return totals;
-  }, [filteredWarga, iuranList, selectedYear]);
+  }, [filteredWarga, activeIuranList, selectedYear]);
 
   const grandAnnualTotal = Object.values(monthlyTotals).reduce((a, b) => a + b, 0);
 
@@ -215,7 +226,8 @@ export function IuranRekapTable() {
     });
 
     const desaSlug = settings.nama_desa.replace(/\s+/g, "_");
-    downloadCSV(`Rekap_Iuran_${desaSlug}_${selectedYear}_${getLocalDateString()}.csv`, headers, rows);
+    const prefix = isSosial ? "Rekap_Iuran_Dana_Sosial" : "Rekap_Iuran";
+    downloadCSV(`${prefix}_${desaSlug}_${selectedYear}_${getLocalDateString()}.csv`, headers, rows);
   };
 
   return (
@@ -359,7 +371,7 @@ export function IuranRekapTable() {
                     {getShortMonthName(i)}
                   </th>
                 ))}
-                <th className="py-3 px-3 text-right font-extrabold text-emerald-700 dark:text-emerald-400 min-w-[100px]">
+                <th className={`py-3 px-3 text-right font-extrabold min-w-[100px] ${isSosial ? "text-teal-700 dark:text-teal-400" : "text-emerald-700 dark:text-emerald-400"}`}>
                   Total {selectedYear}
                 </th>
               </tr>
@@ -442,14 +454,16 @@ export function IuranRekapTable() {
                               isLunas
                                 ? `Lunas: ${formatRupiah(record.nominal)} (${record.metode_bayar || "Tunai"}) pada ${record.tanggal_bayar || "-"}`
                                 : isBebas
-                                ? "Bebas iuran sosial"
+                                ? "Bebas iuran dana sosial"
                                 : canEdit
                                 ? "Belum bayar - Klik untuk mencatat pembayaran"
                                 : "Belum bayar - Klik untuk melihat rincian"
                             }
-                            className={`w-full py-1 px-1 rounded-md text-[11px] font-bold transition-all duration-150 transform hover:scale-105 active:scale-95 focus:outline-none focus:ring-1 focus:ring-emerald-500 ${
+                            className={`w-full py-1 px-1 rounded-md text-[11px] font-bold transition-all duration-150 transform hover:scale-105 active:scale-95 focus:outline-none focus:ring-1 ${isSosial ? "focus:ring-teal-500" : "focus:ring-emerald-500"} ${
                               isLunas
-                                ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300 hover:bg-emerald-200 shadow-2xs"
+                                ? isSosial
+                                  ? "bg-teal-100 text-teal-800 dark:bg-teal-950/70 dark:text-teal-300 hover:bg-teal-200 shadow-2xs"
+                                  : "bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300 hover:bg-emerald-200 shadow-2xs"
                                 : isBebas
                                 ? "bg-blue-100 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300 hover:bg-blue-200"
                                 : "bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-400 hover:bg-amber-100 border border-dashed border-amber-300/50"
@@ -458,7 +472,7 @@ export function IuranRekapTable() {
                             {isLunas ? (
                               <span className="flex items-center justify-center gap-0.5">
                                 <Check className="h-3 w-3 stroke-[3]" />
-                                {record?.nominal ? `${Math.round(record.nominal / 1000)}k` : `${Math.round(settings.nominal_iuran_bulanan / 1000)}k`}
+                                {record?.nominal ? `${Math.round(record.nominal / 1000)}k` : `${Math.round(defaultNominal / 1000)}k`}
                               </span>
                             ) : isBebas ? (
                               <span>Bebas</span>
@@ -473,7 +487,7 @@ export function IuranRekapTable() {
                     })}
 
                     {/* Annual Total for Resident */}
-                    <td className="py-3 px-3 text-right font-bold text-emerald-700 dark:text-emerald-400">
+                    <td className={`py-3 px-3 text-right font-bold ${isSosial ? "text-teal-700 dark:text-teal-400" : "text-emerald-700 dark:text-emerald-400"}`}>
                       {formatRupiah(annualSum)}
                     </td>
                   </tr>
@@ -496,20 +510,22 @@ export function IuranRekapTable() {
                   colSpan={3}
                   className="py-3 px-4 text-left font-black tracking-wider text-xs sticky left-0 bg-slate-100/95 dark:bg-slate-800 z-10"
                 >
-                  TOTAL REKAPITULASI KAS ({selectedYear})
+                  {isSosial
+                    ? `TOTAL REKAPITULASI DANA SOSIAL (${selectedYear})`
+                    : `TOTAL REKAPITULASI KAS (${selectedYear})`}
                 </td>
                 {Array.from({ length: 12 }, (_, i) => {
                   const mTotal = monthlyTotals[i + 1] || 0;
                   return (
                     <td
                       key={i}
-                      className="py-3 px-1 text-center font-bold text-[10px] text-emerald-700 dark:text-emerald-400"
+                      className={`py-3 px-1 text-center font-bold text-[10px] ${isSosial ? "text-teal-700 dark:text-teal-400" : "text-emerald-700 dark:text-emerald-400"}`}
                     >
                       {mTotal > 0 ? `${(mTotal / 1000).toFixed(0)}k` : "-"}
                     </td>
                   );
                 })}
-                <td className="py-3 px-3 text-right font-black text-sm text-emerald-600 dark:text-emerald-400">
+                <td className={`py-3 px-3 text-right font-black text-sm ${isSosial ? "text-teal-600 dark:text-teal-400" : "text-emerald-600 dark:text-emerald-400"}`}>
                   {formatRupiah(grandAnnualTotal)}
                 </td>
               </tr>
@@ -525,6 +541,7 @@ export function IuranRekapTable() {
         warga={selectedWarga}
         bulan={selectedBulan}
         tahun={selectedYear}
+        jenis={jenis}
       />
 
       {canEdit && (
@@ -534,6 +551,7 @@ export function IuranRekapTable() {
           tahun={selectedYear}
           wargaScope={filteredWarga}
           scopeLabel={selectedBlok !== "ALL" ? selectedBlok : undefined}
+          jenis={jenis}
         />
       )}
     </div>

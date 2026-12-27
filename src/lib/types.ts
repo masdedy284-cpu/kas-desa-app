@@ -91,5 +91,6 @@ export interface DesaSettings {
   bendahara: string;
   sekretaris: string;
   nominal_iuran_bulanan: number;
+  nominal_iuran_sosial: number;
   tahun_aktif: number;
 }

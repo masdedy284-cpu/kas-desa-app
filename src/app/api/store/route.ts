@@ -1,11 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { SupabaseClient } from "@supabase/supabase-js";
 import { getSessionUser } from "@/lib/auth-server";
-import { getSupabaseServerClient } from "@/lib/supabase/server";
+import { getSupabaseServerClient, SupabaseServerClientInfo } from "@/lib/supabase/server";
 import {
   initialSettings,
   initialWarga,
   initialIuran,
+  initialIuranSosial,
   initialTransaksi,
   initialKegiatan,
   initialAbsensi,
@@ -70,24 +71,58 @@ function getJakartaTimeString(): string {
   });
 }
 
+function isMissingSchemaError(
+  error: { message?: string; code?: string } | null | undefined,
+  identifier?: string
+): boolean {
+  if (!error) return false;
+  const code = error.code || "";
+  const msg = error.message || "";
+  const codeMatch =
+    code === "42P01" ||
+    code === "42703" ||
+    code === "PGRST205" ||
+    code === "PGRST204";
+  const textMatch = /does not exist|could not find the (table|column)/i.test(msg);
+  if (!codeMatch && !textMatch) return false;
+  if (!identifier) return true;
+  return msg.toLowerCase().includes(identifier.toLowerCase());
+}
+
 function formatSupabaseWriteError(
   error: { message?: string; code?: string } | null | undefined,
-  hasServiceRoleKey: boolean
+  serverInfo: Pick<SupabaseServerClientInfo, "hasServiceRoleKey" | "serviceKeyRole" | "projectRefMismatch">
 ): string {
   const raw = error?.message || "Gagal menyimpan data ke Supabase.";
+  const codePrefix = error?.code ? `[${error.code}] ` : "";
+
   if (error?.code === "23505") {
-    return `Data duplikat: nilai unik (misalnya NIK atau periode) sudah terdaftar. (${raw})`;
+    return `Data duplikat: nilai unik (misalnya NIK atau periode) sudah terdaftar. (${codePrefix}${raw})`;
   }
+
+  if (serverInfo.projectRefMismatch) {
+    return `SUPABASE_SERVICE_ROLE_KEY berasal dari proyek Supabase yang berbeda dengan URL Supabase Anda. (${codePrefix}${raw})`;
+  }
+
   const isRlsOrPerm =
     error?.code === "42501" ||
     /row-level security|permission denied/i.test(raw);
   if (isRlsOrPerm) {
-    if (!hasServiceRoleKey) {
-      return "Database Supabase menolak penulisan karena kebijakan RLS aktif. Tambahkan SUPABASE_SERVICE_ROLE_KEY di Environment Variables Vercel / .env.local lalu redeploy.";
+    if (!serverInfo.hasServiceRoleKey) {
+      return `Database Supabase menolak penulisan karena kebijakan RLS aktif dan SUPABASE_SERVICE_ROLE_KEY belum terpasang di Vercel/.env.local. (${codePrefix}${raw})`;
     }
-    return "Database Supabase menolak penulisan (RLS / izin ditolak). Pastikan nilai SUPABASE_SERVICE_ROLE_KEY di Vercel/server memakai key service_role, bukan anon key.";
+    if (serverInfo.serviceKeyRole === "anon" || serverInfo.serviceKeyRole === "publishable") {
+      return `Nilai SUPABASE_SERVICE_ROLE_KEY di Vercel terdeteksi sebagai key '${serverInfo.serviceKeyRole}' (key publik), bukan key 'service_role' / 'sb_secret_'. Salin key dari bagian Secret / Legacy service_role di Supabase lalu redeploy Vercel. (${codePrefix}${raw})`;
+    }
+    if (
+      /permission denied for (table|schema|sequence)/i.test(raw) &&
+      (serverInfo.serviceKeyRole === "service_role" || serverInfo.serviceKeyRole === "secret")
+    ) {
+      return `Role 'service_role' belum memiliki hak akses (GRANT) ke tabel Supabase (${codePrefix}${raw}). Jalankan GRANT ALL ON ALL TABLES IN SCHEMA public TO service_role; dan GRANT ALL ON ALL SEQUENCES IN SCHEMA public TO service_role; di SQL Editor Supabase.`;
+    }
+    return `Database Supabase menolak penulisan: ${codePrefix}${raw}. Pastikan SUPABASE_SERVICE_ROLE_KEY di Vercel adalah secret/service_role key milik proyek yang sama lalu redeploy.`;
   }
-  return raw;
+  return `${codePrefix}${raw}`;
 }
 
 async function computeCurrentSaldo(client: SupabaseClient): Promise<number> {
@@ -104,23 +139,23 @@ async function computeCurrentSaldo(client: SupabaseClient): Promise<number> {
 async function seedDatabase(client: SupabaseClient, forceOverwrite: boolean) {
   const upsertOpts = forceOverwrite ? undefined : { ignoreDuplicates: true };
 
+  const settingsPayload = {
+    id: 1,
+    nama_desa: initialSettings.nama_desa,
+    dusun: initialSettings.dusun,
+    kecamatan: initialSettings.kecamatan,
+    kabupaten: initialSettings.kabupaten,
+    provinsi: initialSettings.provinsi,
+    kepala_desa: initialSettings.kepala_desa,
+    bendahara: initialSettings.bendahara,
+    sekretaris: initialSettings.sekretaris,
+    nominal_iuran_bulanan: initialSettings.nominal_iuran_bulanan,
+    nominal_iuran_sosial: initialSettings.nominal_iuran_sosial,
+    tahun_aktif: initialSettings.tahun_aktif,
+  };
+
   const results = await Promise.all([
-    client.from("pengaturan_desa").upsert(
-      {
-        id: 1,
-        nama_desa: initialSettings.nama_desa,
-        dusun: initialSettings.dusun,
-        kecamatan: initialSettings.kecamatan,
-        kabupaten: initialSettings.kabupaten,
-        provinsi: initialSettings.provinsi,
-        kepala_desa: initialSettings.kepala_desa,
-        bendahara: initialSettings.bendahara,
-        sekretaris: initialSettings.sekretaris,
-        nominal_iuran_bulanan: initialSettings.nominal_iuran_bulanan,
-        tahun_aktif: initialSettings.tahun_aktif,
-      },
-      upsertOpts
-    ),
+    client.from("pengaturan_desa").upsert(settingsPayload, upsertOpts),
     client.from("warga").upsert(
       initialWarga.map((w) => ({
         id: w.id,
@@ -192,7 +227,40 @@ async function seedDatabase(client: SupabaseClient, forceOverwrite: boolean) {
     ),
   ]);
 
-  return results.find((r) => r.error)?.error || null;
+  if (results[0].error && isMissingSchemaError(results[0].error, "nominal_iuran_sosial")) {
+    const legacySettings = { ...settingsPayload } as Record<string, unknown>;
+    delete legacySettings.nominal_iuran_sosial;
+    const retrySettings = await client.from("pengaturan_desa").upsert(legacySettings, upsertOpts);
+    if (retrySettings.error) return retrySettings.error;
+  } else if (results[0].error) {
+    return results[0].error;
+  }
+
+  const coreErr = results.slice(1).find((r) => r.error)?.error || null;
+  if (coreErr) return coreErr;
+
+  // Seed iuran_dana_sosial jika tabelnya sudah ada di Supabase
+  const { error: sosialSeedErr } = await client.from("iuran_dana_sosial").upsert(
+    initialIuranSosial.map((i) => ({
+      id: i.id,
+      warga_id: i.warga_id,
+      tahun: i.tahun,
+      bulan: i.bulan,
+      nominal: i.nominal,
+      status: i.status,
+      tanggal_bayar: i.tanggal_bayar,
+      metode_bayar: i.metode_bayar,
+      catatan: i.catatan,
+      dicatat_oleh: i.dicatat_oleh,
+      kwitansi_no: i.kwitansi_no,
+    })),
+    upsertOpts
+  );
+  if (sosialSeedErr && !isMissingSchemaError(sosialSeedErr, "iuran_dana_sosial")) {
+    return sosialSeedErr;
+  }
+
+  return null;
 }
 
 export async function GET() {
@@ -203,13 +271,16 @@ export async function GET() {
       { status: 401 }
     );
   }
-  const { isConfigured, hasServiceRoleKey } = getSupabaseServerClient();
+  const serverInfo = getSupabaseServerClient();
+  const { isConfigured, hasServiceRoleKey, serviceKeyRole, projectRefMismatch } = serverInfo;
   return NextResponse.json(
     {
       success: true,
       role: user.role,
       isConfigured,
       hasServiceRoleKey,
+      serviceKeyRole,
+      projectRefMismatch,
     },
     { headers: { "Cache-Control": "no-store" } }
   );
@@ -242,7 +313,8 @@ export async function POST(request: NextRequest) {
 
   const action = body.action;
   const payload = body.payload ?? {};
-  const { client, isConfigured, hasServiceRoleKey } = getSupabaseServerClient();
+  const serverInfo = getSupabaseServerClient();
+  const { client, isConfigured } = serverInfo;
 
   try {
     switch (action) {
@@ -261,6 +333,10 @@ export async function POST(request: NextRequest) {
             Number(s.nominal_iuran_bulanan) > 0
               ? Number(s.nominal_iuran_bulanan)
               : initialSettings.nominal_iuran_bulanan,
+          nominal_iuran_sosial:
+            Number(s.nominal_iuran_sosial) > 0
+              ? Number(s.nominal_iuran_sosial)
+              : initialSettings.nominal_iuran_sosial,
           tahun_aktif:
             Number(s.tahun_aktif) >= 2020 && Number(s.tahun_aktif) <= 2100
               ? Number(s.tahun_aktif)
@@ -274,8 +350,18 @@ export async function POST(request: NextRequest) {
             updated_at: new Date().toISOString(),
           });
           if (error) {
+            if (isMissingSchemaError(error, "nominal_iuran_sosial")) {
+              return NextResponse.json(
+                {
+                  success: false,
+                  message:
+                    "Kolom nominal_iuran_sosial belum ada di tabel pengaturan_desa Supabase. Jalankan SQL migrasi terbaru di SQL Editor Supabase terlebih dahulu.",
+                },
+                { status: 500 }
+              );
+            }
             return NextResponse.json(
-              { success: false, message: formatSupabaseWriteError(error, hasServiceRoleKey) },
+              { success: false, message: formatSupabaseWriteError(error, serverInfo) },
               { status: 500 }
             );
           }
@@ -310,6 +396,10 @@ export async function POST(request: NextRequest) {
           Number(payload.nominal_iuran_bulanan) > 0
             ? Number(payload.nominal_iuran_bulanan)
             : initialSettings.nominal_iuran_bulanan;
+        const nominalSosialDefault =
+          Number(payload.nominal_iuran_sosial) > 0
+            ? Number(payload.nominal_iuran_sosial)
+            : initialSettings.nominal_iuran_sosial;
 
         const id = createUniqueId("w");
         const newWarga: Warga = {
@@ -326,14 +416,26 @@ export async function POST(request: NextRequest) {
         };
 
         const newDues: IuranBulanan[] = [];
+        const newDuesSosial: IuranBulanan[] = [];
         for (let b = 1; b <= 12; b++) {
+          const initStatus = statusIuran === "lansia" || statusIuran === "keringanan" ? "bebas" : "belum";
           newDues.push({
             id: `iuran-${id}-${b}-${tahunAktif}`,
             warga_id: id,
             tahun: tahunAktif,
             bulan: b,
             nominal: nominalDefault,
-            status: statusIuran === "lansia" || statusIuran === "keringanan" ? "bebas" : "belum",
+            status: initStatus,
+            tanggal_bayar: null,
+            metode_bayar: null,
+          });
+          newDuesSosial.push({
+            id: `iuran-sosial-${id}-${b}-${tahunAktif}`,
+            warga_id: id,
+            tahun: tahunAktif,
+            bulan: b,
+            nominal: nominalSosialDefault,
+            status: initStatus,
             tanggal_bayar: null,
             metode_bayar: null,
           });
@@ -354,7 +456,7 @@ export async function POST(request: NextRequest) {
           });
           if (wErr) {
             return NextResponse.json(
-              { success: false, message: formatSupabaseWriteError(wErr, hasServiceRoleKey) },
+              { success: false, message: formatSupabaseWriteError(wErr, serverInfo) },
               { status: 500 }
             );
           }
@@ -374,13 +476,32 @@ export async function POST(request: NextRequest) {
           if (iErr) {
             await client.from("warga").delete().eq("id", newWarga.id);
             return NextResponse.json(
-              { success: false, message: formatSupabaseWriteError(iErr, hasServiceRoleKey) },
+              { success: false, message: formatSupabaseWriteError(iErr, serverInfo) },
               { status: 500 }
             );
           }
+
+          const { error: isErr } = await client.from("iuran_dana_sosial").insert(
+            newDuesSosial.map((i) => ({
+              id: i.id,
+              warga_id: i.warga_id,
+              tahun: i.tahun,
+              bulan: i.bulan,
+              nominal: i.nominal,
+              status: i.status,
+              tanggal_bayar: i.tanggal_bayar,
+              metode_bayar: i.metode_bayar,
+            }))
+          );
+          if (isErr && !isMissingSchemaError(isErr, "iuran_dana_sosial")) {
+            console.warn("Gagal membuat baris iuran_dana_sosial untuk warga baru:", isErr.message);
+          }
         }
 
-        return NextResponse.json({ success: true, data: { warga: newWarga, dues: newDues } });
+        return NextResponse.json({
+          success: true,
+          data: { warga: newWarga, dues: newDues, duesSosial: newDuesSosial },
+        });
       }
 
       case "updateWarga": {
@@ -411,7 +532,7 @@ export async function POST(request: NextRequest) {
           const { error } = await client.from("warga").update(sanitized).eq("id", id);
           if (error) {
             return NextResponse.json(
-              { success: false, message: formatSupabaseWriteError(error, hasServiceRoleKey) },
+              { success: false, message: formatSupabaseWriteError(error, serverInfo) },
               { status: 500 }
             );
           }
@@ -430,7 +551,7 @@ export async function POST(request: NextRequest) {
           const { error } = await client.from("warga").delete().eq("id", id);
           if (error) {
             return NextResponse.json(
-              { success: false, message: formatSupabaseWriteError(error, hasServiceRoleKey) },
+              { success: false, message: formatSupabaseWriteError(error, serverInfo) },
               { status: 500 }
             );
           }
@@ -479,7 +600,7 @@ export async function POST(request: NextRequest) {
           const { error } = await client.from("transaksi_kas").insert(newTx);
           if (error) {
             return NextResponse.json(
-              { success: false, message: formatSupabaseWriteError(error, hasServiceRoleKey) },
+              { success: false, message: formatSupabaseWriteError(error, serverInfo) },
               { status: 500 }
             );
           }
@@ -526,7 +647,7 @@ export async function POST(request: NextRequest) {
           const { error } = await client.from("transaksi_kas").update(sanitized).eq("id", id);
           if (error) {
             return NextResponse.json(
-              { success: false, message: formatSupabaseWriteError(error, hasServiceRoleKey) },
+              { success: false, message: formatSupabaseWriteError(error, serverInfo) },
               { status: 500 }
             );
           }
@@ -545,7 +666,7 @@ export async function POST(request: NextRequest) {
           const { error } = await client.from("transaksi_kas").delete().eq("id", id);
           if (error) {
             return NextResponse.json(
-              { success: false, message: formatSupabaseWriteError(error, hasServiceRoleKey) },
+              { success: false, message: formatSupabaseWriteError(error, serverInfo) },
               { status: 500 }
             );
           }
@@ -667,9 +788,9 @@ export async function POST(request: NextRequest) {
             id: createUniqueId("tx"),
             tanggal: tanggalBayarInput || today,
             tipe: "pemasukan",
-            kategori: "Iuran Bulanan",
+            kategori: "Iuran Kas Bulanan",
             nominal: resolvedNominal,
-            uraian: `Iuran Bulanan ${wargaNama} - Bln ${bulan}/${tahun}`,
+            uraian: `Iuran Kas Bulanan ${wargaNama} - Bln ${bulan}/${tahun}`,
             penanggung_jawab: bendaharaName,
             saldo_setelah: currentSaldo + resolvedNominal,
             created_at: new Date().toISOString(),
@@ -695,7 +816,7 @@ export async function POST(request: NextRequest) {
           );
           if (iErr) {
             return NextResponse.json(
-              { success: false, message: formatSupabaseWriteError(iErr, hasServiceRoleKey) },
+              { success: false, message: formatSupabaseWriteError(iErr, serverInfo) },
               { status: 500 }
             );
           }
@@ -704,7 +825,191 @@ export async function POST(request: NextRequest) {
             const { error: tErr } = await client.from("transaksi_kas").insert(createdTx);
             if (tErr) {
               return NextResponse.json(
-                { success: false, message: formatSupabaseWriteError(tErr, hasServiceRoleKey) },
+                { success: false, message: formatSupabaseWriteError(tErr, serverInfo) },
+                { status: 500 }
+              );
+            }
+          }
+        }
+
+        return NextResponse.json({
+          success: true,
+          data: { iuran: recordToSave, transaksi: createdTx },
+        });
+      }
+
+      case "updateIuranSosialStatus": {
+        const wargaId = typeof payload.wargaId === "string" ? payload.wargaId.trim() : "";
+        const tahun = Number(payload.tahun);
+        const bulan = Number(payload.bulan);
+        const status = payload.status as StatusPembayaran;
+        const nominalInput = payload.nominal !== undefined ? Number(payload.nominal) : undefined;
+        const metodeBayarInput = payload.metodeBayar as MetodePembayaran | null | undefined;
+        const tanggalBayarInput = typeof payload.tanggalBayar === "string" ? payload.tanggalBayar.trim() : null;
+        const catatanInput = typeof payload.catatan === "string" ? payload.catatan : undefined;
+
+        if (
+          !wargaId ||
+          !Number.isInteger(tahun) ||
+          !Number.isInteger(bulan) ||
+          bulan < 1 ||
+          bulan > 12 ||
+          !VALID_STATUS_PEMBAYARAN.has(status)
+        ) {
+          return NextResponse.json(
+            { success: false, message: "Parameter status iuran dana sosial tidak valid." },
+            { status: 400 }
+          );
+        }
+
+        if (status === "lunas" && nominalInput !== undefined && (!Number.isFinite(nominalInput) || nominalInput <= 0)) {
+          return NextResponse.json(
+            { success: false, message: "Nominal pembayaran harus lebih besar dari 0." },
+            { status: 400 }
+          );
+        }
+
+        const today = getJakartaDateString();
+        const isNowLunas = status === "lunas";
+
+        let oldRecord: Partial<IuranBulanan> | null = (payload.existingRecord as Partial<IuranBulanan> | null) ?? null;
+        let bendaharaName =
+          typeof payload.bendaharaName === "string" && payload.bendaharaName.trim()
+            ? payload.bendaharaName.trim()
+            : initialSettings.bendahara;
+        let defaultNominal =
+          Number(payload.nominalDefault) > 0
+            ? Number(payload.nominalDefault)
+            : initialSettings.nominal_iuran_sosial;
+        let wargaNama =
+          typeof payload.wargaNama === "string" && payload.wargaNama.trim()
+            ? payload.wargaNama.trim()
+            : "Warga";
+
+        if (isConfigured && client) {
+          const [{ data: dbOld, error: oldErr }, { data: dbSet }, { data: dbWarga }] = await Promise.all([
+            client
+              .from("iuran_dana_sosial")
+              .select("*")
+              .eq("warga_id", wargaId)
+              .eq("tahun", tahun)
+              .eq("bulan", bulan)
+              .maybeSingle(),
+            client.from("pengaturan_desa").select("*").eq("id", 1).maybeSingle(),
+            client.from("warga").select("nama").eq("id", wargaId).maybeSingle(),
+          ]);
+
+          if (oldErr && isMissingSchemaError(oldErr, "iuran_dana_sosial")) {
+            return NextResponse.json(
+              {
+                success: false,
+                message:
+                  "Tabel iuran_dana_sosial belum tersedia di Supabase. Jalankan SQL migrasi di SQL Editor Supabase terlebih dahulu.",
+              },
+              { status: 500 }
+            );
+          }
+
+          if (dbOld) oldRecord = dbOld as Partial<IuranBulanan>;
+          if (dbSet?.bendahara) bendaharaName = dbSet.bendahara;
+          if (dbSet?.nominal_iuran_sosial) defaultNominal = Number(dbSet.nominal_iuran_sosial);
+          if (dbWarga?.nama) wargaNama = dbWarga.nama;
+        }
+
+        const wasLunas = oldRecord?.status === "lunas";
+        const resolvedNominal =
+          nominalInput !== undefined
+            ? nominalInput
+            : oldRecord?.nominal !== undefined
+            ? Number(oldRecord.nominal)
+            : defaultNominal;
+        const resolvedMetode: MetodePembayaran | null = isNowLunas
+          ? VALID_METODE_BAYAR.has(metodeBayarInput as MetodePembayaran)
+            ? (metodeBayarInput as MetodePembayaran)
+            : oldRecord?.metode_bayar && VALID_METODE_BAYAR.has(oldRecord.metode_bayar)
+            ? oldRecord.metode_bayar
+            : "tunai"
+          : null;
+        const resolvedTanggalBayar = isNowLunas
+          ? tanggalBayarInput || oldRecord?.tanggal_bayar || today
+          : null;
+
+        const recordToSave: IuranBulanan = {
+          id: oldRecord?.id || `iuran-sosial-${wargaId}-${bulan}-${tahun}`,
+          warga_id: wargaId,
+          tahun,
+          bulan,
+          nominal: resolvedNominal,
+          status,
+          tanggal_bayar: resolvedTanggalBayar,
+          metode_bayar: resolvedMetode,
+          catatan: catatanInput !== undefined ? catatanInput : oldRecord?.catatan || "",
+          dicatat_oleh: isNowLunas ? bendaharaName : undefined,
+          kwitansi_no: isNowLunas
+            ? oldRecord?.kwitansi_no ||
+              `KW-SOS-${tahun}-${String(bulan).padStart(2, "0")}-${wargaId.toUpperCase()}`
+            : undefined,
+        };
+
+        let createdTx: TransaksiKas | null = null;
+        if (isNowLunas && !wasLunas && resolvedNominal > 0) {
+          let currentSaldo = Number(payload.current_saldo) || 0;
+          if (isConfigured && client) {
+            currentSaldo = await computeCurrentSaldo(client);
+          }
+
+          createdTx = {
+            id: createUniqueId("tx"),
+            tanggal: tanggalBayarInput || today,
+            tipe: "pemasukan",
+            kategori: "Iuran Dana Sosial",
+            nominal: resolvedNominal,
+            uraian: `Iuran Dana Sosial ${wargaNama} - Bln ${bulan}/${tahun}`,
+            penanggung_jawab: bendaharaName,
+            saldo_setelah: currentSaldo + resolvedNominal,
+            created_at: new Date().toISOString(),
+          };
+        }
+
+        if (isConfigured && client) {
+          const { error: iErr } = await client.from("iuran_dana_sosial").upsert(
+            {
+              id: recordToSave.id,
+              warga_id: recordToSave.warga_id,
+              tahun: recordToSave.tahun,
+              bulan: recordToSave.bulan,
+              nominal: recordToSave.nominal,
+              status: recordToSave.status,
+              tanggal_bayar: recordToSave.tanggal_bayar,
+              metode_bayar: recordToSave.metode_bayar,
+              catatan: recordToSave.catatan || null,
+              dicatat_oleh: recordToSave.dicatat_oleh || null,
+              kwitansi_no: recordToSave.kwitansi_no || null,
+            },
+            { onConflict: "warga_id,tahun,bulan" }
+          );
+          if (iErr) {
+            if (isMissingSchemaError(iErr, "iuran_dana_sosial")) {
+              return NextResponse.json(
+                {
+                  success: false,
+                  message:
+                    "Tabel iuran_dana_sosial belum tersedia di Supabase. Jalankan SQL migrasi di SQL Editor Supabase terlebih dahulu.",
+                },
+                { status: 500 }
+              );
+            }
+            return NextResponse.json(
+              { success: false, message: formatSupabaseWriteError(iErr, serverInfo) },
+              { status: 500 }
+            );
+          }
+
+          if (createdTx) {
+            const { error: tErr } = await client.from("transaksi_kas").insert(createdTx);
+            if (tErr) {
+              return NextResponse.json(
+                { success: false, message: formatSupabaseWriteError(tErr, serverInfo) },
                 { status: 500 }
               );
             }
@@ -756,7 +1061,7 @@ export async function POST(request: NextRequest) {
           const { error } = await client.from("kegiatan_desa").insert(newKg);
           if (error) {
             return NextResponse.json(
-              { success: false, message: formatSupabaseWriteError(error, hasServiceRoleKey) },
+              { success: false, message: formatSupabaseWriteError(error, serverInfo) },
               { status: 500 }
             );
           }
@@ -792,7 +1097,7 @@ export async function POST(request: NextRequest) {
           const { error } = await client.from("kegiatan_desa").update(sanitized).eq("id", id);
           if (error) {
             return NextResponse.json(
-              { success: false, message: formatSupabaseWriteError(error, hasServiceRoleKey) },
+              { success: false, message: formatSupabaseWriteError(error, serverInfo) },
               { status: 500 }
             );
           }
@@ -811,7 +1116,7 @@ export async function POST(request: NextRequest) {
           const { error } = await client.from("kegiatan_desa").delete().eq("id", id);
           if (error) {
             return NextResponse.json(
-              { success: false, message: formatSupabaseWriteError(error, hasServiceRoleKey) },
+              { success: false, message: formatSupabaseWriteError(error, serverInfo) },
               { status: 500 }
             );
           }
@@ -866,7 +1171,7 @@ export async function POST(request: NextRequest) {
             .upsert(recordToSave, { onConflict: "kegiatan_id,warga_id" });
           if (error) {
             return NextResponse.json(
-              { success: false, message: formatSupabaseWriteError(error, hasServiceRoleKey) },
+              { success: false, message: formatSupabaseWriteError(error, serverInfo) },
               { status: 500 }
             );
           }
@@ -935,7 +1240,7 @@ export async function POST(request: NextRequest) {
             .upsert(upsertedForKegiatan, { onConflict: "kegiatan_id,warga_id" });
           if (error) {
             return NextResponse.json(
-              { success: false, message: formatSupabaseWriteError(error, hasServiceRoleKey) },
+              { success: false, message: formatSupabaseWriteError(error, serverInfo) },
               { status: 500 }
             );
           }
@@ -950,7 +1255,7 @@ export async function POST(request: NextRequest) {
           const error = await seedDatabase(client, forceOverwrite);
           if (error) {
             return NextResponse.json(
-              { success: false, message: formatSupabaseWriteError(error, hasServiceRoleKey) },
+              { success: false, message: formatSupabaseWriteError(error, serverInfo) },
               { status: 500 }
             );
           }

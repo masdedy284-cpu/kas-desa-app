@@ -149,7 +149,7 @@ export function LoginForm() {
                   </span>
                 ) : (
                   <span>
-                    <strong>Akses Warga (Read-Only):</strong> Dapat memantau saldo kas, status iuran bulanan, jadwal kegiatan, presensi, dan laporan secara transparan tanpa dapat mengubah data.
+                    <strong>Akses Warga (Read-Only):</strong> Dapat memantau saldo kas, status iuran kas bulanan, jadwal kegiatan, presensi, dan laporan secara transparan tanpa dapat mengubah data.
                   </span>
                 )}
               </div>

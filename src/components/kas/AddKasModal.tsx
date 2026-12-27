@@ -17,7 +17,8 @@ interface AddKasModalProps {
 }
 
 const CATEGORIES_INCOME = [
-  "Iuran Bulanan",
+  "Iuran Kas Bulanan",
+  "Iuran Dana Sosial",
   "Donasi / Sumbangan",
   "Dana Bantuan Sosial",
   "Kas Paguyuban",

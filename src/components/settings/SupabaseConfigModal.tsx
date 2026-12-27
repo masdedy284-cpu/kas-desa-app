@@ -40,6 +40,8 @@ export function SupabaseConfigModal({ isOpen, onClose }: SupabaseConfigModalProp
   const [serverDiag, setServerDiag] = useState<{
     isConfigured: boolean;
     hasServiceRoleKey: boolean;
+    serviceKeyRole?: string;
+    projectRefMismatch?: boolean;
   } | null>(null);
 
   useEffect(() => {
@@ -47,14 +49,26 @@ export function SupabaseConfigModal({ isOpen, onClose }: SupabaseConfigModalProp
     let active = true;
     fetch("/api/store", { credentials: "same-origin", cache: "no-store" })
       .then((r) => (r.ok ? r.json() : null))
-      .then((json: { success?: boolean; isConfigured?: boolean; hasServiceRoleKey?: boolean } | null) => {
-        if (active && json?.success) {
-          setServerDiag({
-            isConfigured: Boolean(json.isConfigured),
-            hasServiceRoleKey: Boolean(json.hasServiceRoleKey),
-          });
+      .then(
+        (
+          json: {
+            success?: boolean;
+            isConfigured?: boolean;
+            hasServiceRoleKey?: boolean;
+            serviceKeyRole?: string;
+            projectRefMismatch?: boolean;
+          } | null
+        ) => {
+          if (active && json?.success) {
+            setServerDiag({
+              isConfigured: Boolean(json.isConfigured),
+              hasServiceRoleKey: Boolean(json.hasServiceRoleKey),
+              serviceKeyRole: json.serviceKeyRole,
+              projectRefMismatch: Boolean(json.projectRefMismatch),
+            });
+          }
         }
-      })
+      )
       .catch(() => {});
     return () => {
       active = false;
@@ -67,6 +81,9 @@ export function SupabaseConfigModal({ isOpen, onClose }: SupabaseConfigModalProp
   const [bendahara, setBendahara] = useState(settings.bendahara);
   const [sekretaris, setSekretaris] = useState(settings.sekretaris);
   const [nominalIuran, setNominalIuran] = useState(settings.nominal_iuran_bulanan);
+  const [nominalIuranSosial, setNominalIuranSosial] = useState(
+    settings.nominal_iuran_sosial || 5000
+  );
   const [tahunAktif, setTahunAktif] = useState(settings.tahun_aktif);
 
   const handleSaveSettings = async (e: React.FormEvent) => {
@@ -75,6 +92,10 @@ export function SupabaseConfigModal({ isOpen, onClose }: SupabaseConfigModalProp
     setSaveError(null);
     setSaveSuccess(false);
     const validNominal = Number(nominalIuran) > 0 ? Number(nominalIuran) : settings.nominal_iuran_bulanan;
+    const validNominalSosial =
+      Number(nominalIuranSosial) > 0
+        ? Number(nominalIuranSosial)
+        : settings.nominal_iuran_sosial || 5000;
     const validTahun = Number(tahunAktif) >= 2020 ? Number(tahunAktif) : settings.tahun_aktif;
     setSaving(true);
     const res = await updateSettings({
@@ -83,6 +104,7 @@ export function SupabaseConfigModal({ isOpen, onClose }: SupabaseConfigModalProp
       bendahara: bendahara.trim() || settings.bendahara,
       sekretaris: sekretaris.trim() || settings.sekretaris,
       nominal_iuran_bulanan: validNominal,
+      nominal_iuran_sosial: validNominalSosial,
       tahun_aktif: validTahun,
     });
     setSaving(false);
@@ -125,6 +147,22 @@ CREATE TABLE IF NOT EXISTS iuran_bulanan (
     kwitansi_no VARCHAR(50),
     created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL,
     CONSTRAINT unique_warga_bulan_tahun UNIQUE (warga_id, tahun, bulan)
+);
+
+CREATE TABLE IF NOT EXISTS iuran_dana_sosial (
+    id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
+    warga_id TEXT REFERENCES warga(id) ON DELETE CASCADE,
+    tahun INTEGER NOT NULL,
+    bulan INTEGER NOT NULL,
+    nominal NUMERIC(12, 2) NOT NULL DEFAULT 5000,
+    status VARCHAR(20) NOT NULL DEFAULT 'belum',
+    tanggal_bayar DATE,
+    metode_bayar VARCHAR(20),
+    catatan TEXT,
+    dicatat_oleh VARCHAR(100),
+    kwitansi_no VARCHAR(50),
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL,
+    CONSTRAINT unique_sosial_warga_bulan_tahun UNIQUE (warga_id, tahun, bulan)
 );
 
 CREATE TABLE IF NOT EXISTS transaksi_kas (
@@ -175,12 +213,16 @@ CREATE TABLE IF NOT EXISTS pengaturan_desa (
     bendahara VARCHAR(150) DEFAULT 'Ahmad Fauzi, S.E.',
     sekretaris VARCHAR(150) DEFAULT 'Dian Wahyuni, S.Kom',
     nominal_iuran_bulanan NUMERIC(10, 2) DEFAULT 35000,
+    nominal_iuran_sosial NUMERIC(10, 2) DEFAULT 5000,
     tahun_aktif INTEGER DEFAULT 2026,
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
 );
 
+ALTER TABLE pengaturan_desa ADD COLUMN IF NOT EXISTS nominal_iuran_sosial NUMERIC(10, 2) DEFAULT 5000;
+
 ALTER TABLE warga ENABLE ROW LEVEL SECURITY;
 ALTER TABLE iuran_bulanan ENABLE ROW LEVEL SECURITY;
+ALTER TABLE iuran_dana_sosial ENABLE ROW LEVEL SECURITY;
 ALTER TABLE transaksi_kas ENABLE ROW LEVEL SECURITY;
 ALTER TABLE kegiatan_desa ENABLE ROW LEVEL SECURITY;
 ALTER TABLE absensi_kegiatan ENABLE ROW LEVEL SECURITY;
@@ -190,6 +232,8 @@ DROP POLICY IF EXISTS "Public All warga" ON warga;
 CREATE POLICY "Public Read Only warga" ON warga FOR SELECT USING (true);
 DROP POLICY IF EXISTS "Public All iuran_bulanan" ON iuran_bulanan;
 CREATE POLICY "Public Read Only iuran_bulanan" ON iuran_bulanan FOR SELECT USING (true);
+DROP POLICY IF EXISTS "Public Read Only iuran_dana_sosial" ON iuran_dana_sosial;
+CREATE POLICY "Public Read Only iuran_dana_sosial" ON iuran_dana_sosial FOR SELECT USING (true);
 DROP POLICY IF EXISTS "Public All transaksi_kas" ON transaksi_kas;
 CREATE POLICY "Public Read Only transaksi_kas" ON transaksi_kas FOR SELECT USING (true);
 DROP POLICY IF EXISTS "Public All kegiatan_desa" ON kegiatan_desa;
@@ -199,8 +243,15 @@ CREATE POLICY "Public Read Only absensi_kegiatan" ON absensi_kegiatan FOR SELECT
 DROP POLICY IF EXISTS "Public All pengaturan_desa" ON pengaturan_desa;
 CREATE POLICY "Public Read Only pengaturan_desa" ON pengaturan_desa FOR SELECT USING (true);
 
+GRANT USAGE ON SCHEMA public TO anon, authenticated, service_role;
 REVOKE ALL ON ALL TABLES IN SCHEMA public FROM anon, authenticated;
-GRANT SELECT ON ALL TABLES IN SCHEMA public TO anon, authenticated;`;
+GRANT SELECT ON ALL TABLES IN SCHEMA public TO anon, authenticated;
+GRANT ALL ON ALL TABLES IN SCHEMA public TO service_role;
+GRANT ALL ON ALL SEQUENCES IN SCHEMA public TO service_role;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON TABLES FROM anon, authenticated;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO anon, authenticated;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO service_role;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON SEQUENCES TO service_role;`;
 
     navigator.clipboard.writeText(sqlCode);
     setCopied(true);
@@ -269,7 +320,22 @@ GRANT SELECT ON ALL TABLES IN SCHEMA public TO anon, authenticated;`;
 
               <div>
                 <label className="text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1 block">
-                  Tarif Iuran Bulanan Standar (Rp)
+                  Tahun Anggaran Berjalan (Default)
+                </label>
+                <Input
+                  type="number"
+                  min="2020"
+                  max="2100"
+                  value={tahunAktif}
+                  onChange={(e) => setTahunAktif(Number(e.target.value))}
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1 block">
+                  Tarif Iuran Kas Bulanan Standar (Rp)
                 </label>
                 <Input
                   type="number"
@@ -277,6 +343,19 @@ GRANT SELECT ON ALL TABLES IN SCHEMA public TO anon, authenticated;`;
                   step="1000"
                   value={nominalIuran}
                   onChange={(e) => setNominalIuran(Number(e.target.value))}
+                />
+              </div>
+
+              <div>
+                <label className="text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1 block">
+                  Tarif Iuran Dana Sosial Standar (Rp)
+                </label>
+                <Input
+                  type="number"
+                  min="1000"
+                  step="1000"
+                  value={nominalIuranSosial}
+                  onChange={(e) => setNominalIuranSosial(Number(e.target.value))}
                 />
               </div>
             </div>
@@ -305,30 +384,15 @@ GRANT SELECT ON ALL TABLES IN SCHEMA public TO anon, authenticated;`;
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1 block">
-                  Sekretaris Desa / Lingkungan
-                </label>
-                <Input
-                  type="text"
-                  value={sekretaris}
-                  onChange={(e) => setSekretaris(e.target.value)}
-                />
-              </div>
-
-              <div>
-                <label className="text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1 block">
-                  Tahun Anggaran Berjalan (Default)
-                </label>
-                <Input
-                  type="number"
-                  min="2020"
-                  max="2100"
-                  value={tahunAktif}
-                  onChange={(e) => setTahunAktif(Number(e.target.value))}
-                />
-              </div>
+            <div>
+              <label className="text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1 block">
+                Sekretaris Desa / Lingkungan
+              </label>
+              <Input
+                type="text"
+                value={sekretaris}
+                onChange={(e) => setSekretaris(e.target.value)}
+              />
             </div>
 
             {saveError && (
@@ -376,6 +440,20 @@ GRANT SELECT ON ALL TABLES IN SCHEMA public TO anon, authenticated;`;
             {serverDiag && !serverDiag.hasServiceRoleKey && (
               <div className="p-3 rounded-xl border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-200 text-[11px] leading-relaxed">
                 <strong>Catatan Server:</strong> <code className="font-mono">SUPABASE_SERVICE_ROLE_KEY</code> belum terpasang di environment server (Vercel / .env.local). Jika kebijakan RLS Read-Only di Supabase aktif, operasi tambah/edit akan ditolak oleh Supabase.
+              </div>
+            )}
+
+            {serverDiag &&
+              serverDiag.hasServiceRoleKey &&
+              (serverDiag.serviceKeyRole === "anon" || serverDiag.serviceKeyRole === "publishable") && (
+                <div className="p-3 rounded-xl border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 text-rose-800 dark:text-rose-200 text-[11px] leading-relaxed">
+                  <strong>Key Salah di Server:</strong> Variabel <code className="font-mono">SUPABASE_SERVICE_ROLE_KEY</code> terdeteksi berisi key <code className="font-mono">{serverDiag.serviceKeyRole}</code> (key publik), bukan key <code className="font-mono">service_role</code> / <code className="font-mono">sb_secret_</code>. Buka Supabase → Project Settings → API Keys, salin key <strong>Secret / service_role</strong> (klik Reveal), tempel ke Vercel lalu Redeploy.
+                </div>
+              )}
+
+            {serverDiag?.projectRefMismatch && (
+              <div className="p-3 rounded-xl border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 text-rose-800 dark:text-rose-200 text-[11px] leading-relaxed">
+                <strong>Proyek Tidak Cocok:</strong> <code className="font-mono">SUPABASE_SERVICE_ROLE_KEY</code> berasal dari proyek Supabase yang berbeda dengan URL Supabase yang aktif di server.
               </div>
             )}
 

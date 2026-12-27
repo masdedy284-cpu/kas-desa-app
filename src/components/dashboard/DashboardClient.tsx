@@ -15,10 +15,11 @@ import { AddKasModal } from "@/components/kas/AddKasModal";
 import { AddKegiatanModal } from "@/components/absensi/AddKegiatanModal";
 import { useStore } from "@/lib/store";
 import { useAuth } from "@/lib/auth-context";
-import { formatDateIndo, getLocalDateString } from "@/lib/utils";
+import { formatDateIndo, formatRupiah, getLocalDateString } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import {
   Coins,
+  HeartHandshake,
   Building2,
   CalendarCheck2,
   FileSpreadsheet,
@@ -132,7 +133,15 @@ export function DashboardClient() {
                   className="bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs h-9 shadow-md shadow-emerald-950/40"
                 >
                   <Coins className="h-4 w-4 mr-1.5" />
-                  Tabel Rekap Iuran
+                  Iuran Kas Bulanan
+                </Button>
+
+                <Button
+                  onClick={() => setActiveTab("iuran-sosial")}
+                  className="bg-teal-500/20 hover:bg-teal-500/30 text-teal-100 border border-teal-300/30 font-semibold text-xs h-9"
+                >
+                  <HeartHandshake className="h-4 w-4 mr-1.5" />
+                  Rekap Dana Sosial
                 </Button>
 
                 {canEdit && (
@@ -179,7 +188,7 @@ export function DashboardClient() {
                 <div>
                   <h3 className="text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
                     <Coins className="h-5 w-5 text-emerald-600" />
-                    Tabel Rekap Iuran Bulanan Warga {canEdit ? "(Interaktif)" : ""}
+                    Tabel Rekap Iuran Kas Bulanan Warga {canEdit ? "(Interaktif)" : ""}
                   </h3>
                   <p className="text-xs text-slate-500">
                     {canEdit
@@ -211,21 +220,39 @@ export function DashboardClient() {
           </div>
         )}
 
-        {/* Tab 2: Full Rekap Iuran Bulanan */}
+        {/* Tab 2: Full Rekap Iuran Kas Bulanan */}
         {activeTab === "iuran" && (
           <div className="space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div>
                 <h2 className="text-xl font-bold text-slate-900 dark:text-white flex items-center gap-2">
                   <Coins className="h-5 w-5 text-emerald-600" />
-                  Matriks Rekapitulasi Iuran Warga Bulanan
+                  Matriks Rekapitulasi Iuran Kas Bulanan
                 </h2>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                  Tabel rekap iuran kas sosial desa Januari - Desember
+                  Tabel rekap iuran kas bulanan warga Januari - Desember ({formatRupiah(settings.nominal_iuran_bulanan)} / bulan)
                 </p>
               </div>
             </div>
             <IuranRekapTable />
+          </div>
+        )}
+
+        {/* Tab 2b: Rekap Iuran Dana Sosial */}
+        {activeTab === "iuran-sosial" && (
+          <div className="space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div>
+                <h2 className="text-xl font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                  <HeartHandshake className="h-5 w-5 text-teal-600" />
+                  Matriks Rekapitulasi Iuran Dana Sosial
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  Tabel rekap iuran dana sosial warga Januari - Desember ({formatRupiah(settings.nominal_iuran_sosial || 5000)} / bulan)
+                </p>
+              </div>
+            </div>
+            <IuranRekapTable jenis="sosial" />
           </div>
         )}
 

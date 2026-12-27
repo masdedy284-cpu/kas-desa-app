@@ -37,6 +37,7 @@ interface TagihanWaModalProps {
   tahun: number;
   wargaScope: Warga[];
   scopeLabel?: string;
+  jenis?: "bulanan" | "sosial";
 }
 
 export function TagihanWaModal({
@@ -45,8 +46,14 @@ export function TagihanWaModal({
   tahun,
   wargaScope,
   scopeLabel,
+  jenis = "bulanan",
 }: TagihanWaModalProps) {
-  const { iuranList, settings } = useStore();
+  const { iuranList, iuranSosialList, settings } = useStore();
+  const isSosial = jenis === "sosial";
+  const activeIuranList = isSosial ? iuranSosialList : iuranList;
+  const defaultNominal = isSosial
+    ? settings.nominal_iuran_sosial || 5000
+    : settings.nominal_iuran_bulanan;
 
   const maxBulanDefault = getMaxBulanTagihan(tahun, settings.tahun_aktif);
   const [modeBulan, setModeBulan] = useState<"semua" | number>("semua");
@@ -68,13 +75,13 @@ export function TagihanWaModal({
 
     return getUnpaidResidentSummaries({
       wargaList: wargaScope,
-      iuranList,
+      iuranList: activeIuranList,
       tahun,
       maxBulan: effectiveMaxBulan,
-      nominalDefault: settings.nominal_iuran_bulanan,
+      nominalDefault: defaultNominal,
       specificBulan,
     });
-  }, [wargaScope, iuranList, tahun, maxBulanDefault, settings.nominal_iuran_bulanan, modeBulan]);
+  }, [wargaScope, activeIuranList, tahun, maxBulanDefault, defaultNominal, modeBulan]);
 
   const filteredSummaries = useMemo(() => {
     if (!searchQuery.trim()) return summaries;
@@ -123,6 +130,7 @@ export function TagihanWaModal({
       tahun,
       settings,
       paymentNote,
+      jenis,
     });
     const url = buildWhatsAppUrl(summary.warga.no_hp, message);
     if (!url) return;
@@ -139,6 +147,7 @@ export function TagihanWaModal({
       tahun,
       settings,
       paymentNote,
+      jenis,
     });
     try {
       await navigator.clipboard.writeText(message);
@@ -158,7 +167,9 @@ export function TagihanWaModal({
         : `s.d. ${formatMonthName(Math.max(0, maxBulanDefault - 1))} ${tahun}`;
 
     const lines = [
-      `*REKAP PENGINGAT IURAN WARGA - ${settings.nama_desa.toUpperCase()}*`,
+      `*${
+        isSosial ? "REKAP PENGINGAT IURAN DANA SOSIAL" : "REKAP PENGINGAT IURAN KAS BULANAN"
+      } - ${settings.nama_desa.toUpperCase()}*`,
       `Periode: ${periodeText}`,
       ``,
       ...filteredSummaries.map((item, idx) => {
@@ -189,13 +200,25 @@ export function TagihanWaModal({
       onClose={onClose}
       title={
         <div className="flex items-center gap-2">
-          <div className="p-1.5 rounded-lg bg-emerald-100 dark:bg-emerald-950 text-emerald-600 dark:text-emerald-400">
+          <div
+            className={`p-1.5 rounded-lg ${
+              isSosial
+                ? "bg-teal-100 dark:bg-teal-950 text-teal-600 dark:text-teal-400"
+                : "bg-emerald-100 dark:bg-emerald-950 text-emerald-600 dark:text-emerald-400"
+            }`}
+          >
             <MessageCircle className="h-5 w-5" />
           </div>
-          <span>Tagih Warga Belum Bayar via WhatsApp</span>
+          <span>
+            {isSosial
+              ? "Tagih Iuran Dana Sosial via WhatsApp"
+              : "Tagih Iuran Kas Bulanan via WhatsApp"}
+          </span>
         </div>
       }
-      description={`Pesan tagihan otomatis dibuat dari daftar tunggakan tahun ${tahun}${
+      description={`Pesan tagihan ${
+        isSosial ? "iuran dana sosial " : "iuran kas bulanan "
+      }otomatis dibuat dari daftar tunggakan tahun ${tahun}${
         scopeLabel ? ` (${scopeLabel})` : ""
       }`}
       maxWidth="3xl"
@@ -466,6 +489,7 @@ export function TagihanWaModal({
                       tahun,
                       settings,
                       paymentNote,
+                      jenis,
                     })
                   : "Pilih warga untuk melihat pratinjau pesan WhatsApp."}
               </div>

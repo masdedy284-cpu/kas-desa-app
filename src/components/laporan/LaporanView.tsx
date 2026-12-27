@@ -20,7 +20,7 @@ import {
 } from "lucide-react";
 
 export function LaporanView() {
-  const { settings, transaksiList, wargaList, iuranList, totalKas } = useStore();
+  const { settings, transaksiList, wargaList, iuranList, iuranSosialList, totalKas } = useStore();
   const [selectedYear, setSelectedYear] = useState<number>(settings.tahun_aktif);
 
   const availableYears = useMemo(() => {
@@ -35,11 +35,14 @@ export function LaporanView() {
     iuranList.forEach((i) => {
       if (i.tahun) years.add(i.tahun);
     });
+    iuranSosialList.forEach((i) => {
+      if (i.tahun) years.add(i.tahun);
+    });
     if (settings.tahun_aktif) years.add(settings.tahun_aktif);
     if (selectedYear) years.add(selectedYear);
 
     return Array.from(years).sort((a, b) => a - b);
-  }, [settings.tahun_aktif, selectedYear, iuranList]);
+  }, [settings.tahun_aktif, selectedYear, iuranList, iuranSosialList]);
   const currentDateStr = React.useSyncExternalStore(
     () => () => {},
     () => formatDateIndo(getLocalDateString()),
@@ -60,6 +63,56 @@ export function LaporanView() {
   const yearPengeluaran = useMemo(
     () => yearTransaksi.filter((t) => t.tipe === "pengeluaran").reduce((sum, t) => sum + t.nominal, 0),
     [yearTransaksi]
+  );
+
+  const sosialRekapBulanan = useMemo(() => {
+    return Array.from({ length: 12 }, (_, idx) => {
+      const bulan = idx + 1;
+      let lunasCount = 0;
+      let belumCount = 0;
+      let bebasCount = 0;
+      let totalNominal = 0;
+
+      for (const w of wargaList) {
+        const rec = iuranSosialList.find(
+          (item) => item.warga_id === w.id && item.tahun === selectedYear && item.bulan === bulan
+        );
+        const isBebasFallback = w.status_iuran === "lansia" || w.status_iuran === "keringanan";
+
+        if (rec?.status === "lunas") {
+          lunasCount += 1;
+          totalNominal += rec.nominal;
+        } else if (rec?.status === "bebas" || ((!rec || rec.status === "belum") && isBebasFallback)) {
+          bebasCount += 1;
+        } else {
+          belumCount += 1;
+        }
+      }
+
+      return {
+        bulan,
+        namaBulan: formatMonthName(idx),
+        lunasCount,
+        belumCount,
+        bebasCount,
+        totalNominal,
+      };
+    });
+  }, [wargaList, iuranSosialList, selectedYear]);
+
+  const totalSosialTahun = useMemo(
+    () => sosialRekapBulanan.reduce((sum, m) => sum + m.totalNominal, 0),
+    [sosialRekapBulanan]
+  );
+
+  const totalSosialLunasTransaksi = useMemo(
+    () => sosialRekapBulanan.reduce((sum, m) => sum + m.lunasCount, 0),
+    [sosialRekapBulanan]
+  );
+
+  const activeWajibCount = useMemo(
+    () => wargaList.filter((w) => w.status_iuran === "aktif").length,
+    [wargaList]
   );
 
   const handlePrint = () => {
@@ -115,6 +168,37 @@ export function LaporanView() {
     downloadCSV(`Rekap_Iuran_${desaSlug}_${selectedYear}.csv`, headers, rows);
   };
 
+  const exportIuranSosialCSV = () => {
+    const headers = [
+      "No",
+      "Nama Kepala Keluarga",
+      "NIK",
+      "Blok",
+      ...Array.from({ length: 12 }, (_, i) => formatMonthName(i)),
+      "Total Bayar (Rp)",
+    ];
+
+    const rows = wargaList.map((w, idx) => {
+      const monthValues = Array.from({ length: 12 }, (_, i) => {
+        const rec = iuranSosialList.find(
+          (item) => item.warga_id === w.id && item.tahun === selectedYear && item.bulan === i + 1
+        );
+        if (rec) {
+          return rec.status === "lunas" ? rec.nominal : rec.status === "bebas" ? "Bebas" : 0;
+        }
+        return w.status_iuran === "lansia" || w.status_iuran === "keringanan" ? "Bebas" : 0;
+      });
+
+      const totalPaid = iuranSosialList
+        .filter((item) => item.warga_id === w.id && item.tahun === selectedYear && item.status === "lunas")
+        .reduce((sum, item) => sum + item.nominal, 0);
+
+      return [idx + 1, w.nama, `'${w.nik}`, w.blok || w.rt || "", ...monthValues, totalPaid];
+    });
+
+    downloadCSV(`Rekap_Iuran_Dana_Sosial_${desaSlug}_${selectedYear}.csv`, headers, rows);
+  };
+
   return (
     <div className="space-y-6">
       {/* Control Card (hidden during print) */}
@@ -167,7 +251,16 @@ export function LaporanView() {
               className="text-xs h-9 flex items-center gap-1.5"
             >
               <Download className="h-4 w-4 text-emerald-600" />
-              CSV Rekap Iuran
+              CSV Iuran Kas
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={exportIuranSosialCSV}
+              className="text-xs h-9 flex items-center gap-1.5"
+            >
+              <Download className="h-4 w-4 text-teal-600" />
+              CSV Dana Sosial
             </Button>
             <Button
               variant="primary"
@@ -203,10 +296,10 @@ export function LaporanView() {
         {/* Document Title */}
         <div className="text-center my-6">
           <h3 className="text-lg font-black uppercase underline decoration-2 underline-offset-4 tracking-wide text-slate-900">
-            LAPORAN PERTANGGUNGJAWABAN (LPJ) KAS SOSIAL WARGA
+            LAPORAN PERTANGGUNGJAWABAN (LPJ) KEUANGAN WARGA
           </h3>
           <p className="text-xs text-slate-600 mt-1">
-            Nomor: 045 / LPJ-KS / {selectedYear}
+            Nomor: 045 / LPJ-KEU / {selectedYear}
           </p>
           <p className="text-xs text-slate-500">
             Tahun Anggaran {selectedYear} (Per {currentDateStr || "2026"})
@@ -296,6 +389,80 @@ export function LaporanView() {
           </table>
         </div>
 
+        {/* Table 2: Ringkasan Iuran Dana Sosial */}
+        <div className="mb-6">
+          <h4 className="text-xs font-bold uppercase tracking-wider text-slate-800 mb-2 border-l-4 border-teal-700 pl-2">
+            B. Ringkasan Iuran Dana Sosial ({selectedYear})
+          </h4>
+          <div className="grid grid-cols-1 sm:grid-cols-3 print:grid-cols-3 gap-2.5 mb-3">
+            <div className="border border-slate-300 rounded-lg p-2.5 text-center bg-teal-50/70">
+              <span className="text-[10px] font-bold text-slate-600 uppercase">
+                Total Dana Sosial Terkumpul
+              </span>
+              <div className="text-sm font-black text-teal-900 mt-0.5">
+                {formatRupiah(totalSosialTahun)}
+              </div>
+            </div>
+            <div className="border border-slate-300 rounded-lg p-2.5 text-center bg-slate-50">
+              <span className="text-[10px] font-bold text-slate-600 uppercase">
+                Pembayaran Lunas (KK-Bulan)
+              </span>
+              <div className="text-sm font-black text-slate-900 mt-0.5">
+                {totalSosialLunasTransaksi} / {activeWajibCount * 12}
+              </div>
+            </div>
+            <div className="border border-slate-300 rounded-lg p-2.5 text-center bg-slate-50">
+              <span className="text-[10px] font-bold text-slate-600 uppercase">
+                Tarif Standar / Bulan
+              </span>
+              <div className="text-sm font-black text-slate-900 mt-0.5">
+                {formatRupiah(settings.nominal_iuran_sosial || 5000)}
+              </div>
+            </div>
+          </div>
+
+          <table className="w-full text-xs text-left border border-slate-300">
+            <thead className="bg-slate-100 font-bold border-b border-slate-300">
+              <tr>
+                <th className="p-2 text-center w-10">No</th>
+                <th className="p-2">Bulan</th>
+                <th className="p-2 text-center w-24">KK Lunas</th>
+                <th className="p-2 text-center w-24">KK Belum</th>
+                <th className="p-2 text-center w-24">KK Bebas</th>
+                <th className="p-2 text-right w-36">Nominal Terkumpul</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-200">
+              {sosialRekapBulanan.map((row) => (
+                <tr key={row.bulan}>
+                  <td className="p-1.5 text-center font-mono">{row.bulan}</td>
+                  <td className="p-1.5 font-medium">{row.namaBulan} {selectedYear}</td>
+                  <td className="p-1.5 text-center font-semibold text-teal-800">{row.lunasCount}</td>
+                  <td className="p-1.5 text-center text-amber-700">{row.belumCount}</td>
+                  <td className="p-1.5 text-center text-blue-700">{row.bebasCount}</td>
+                  <td className="p-1.5 text-right font-semibold text-teal-800">
+                    {row.totalNominal > 0 ? formatRupiah(row.totalNominal) : "-"}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+            <tfoot className="bg-slate-100 font-bold border-t border-slate-300">
+              <tr>
+                <td colSpan={2} className="p-2 text-center font-bold">
+                  TOTAL IURAN DANA SOSIAL ({selectedYear})
+                </td>
+                <td className="p-2 text-center text-teal-900">{totalSosialLunasTransaksi}</td>
+                <td colSpan={2} className="p-2 text-center text-slate-600 text-[10px]">
+                  {activeWajibCount} KK Wajib Iuran
+                </td>
+                <td className="p-2 text-right text-teal-900">
+                  {formatRupiah(totalSosialTahun)}
+                </td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+
         {/* Signatures Area */}
         <div className="mt-12 pt-6 border-t border-slate-300 text-xs text-slate-800">
           <div className="grid grid-cols-1 sm:grid-cols-3 print:grid-cols-3 gap-6 text-center justify-items-center">
@@ -311,7 +478,7 @@ export function LaporanView() {
             {/* Center: Sekretaris */}
             <div className="w-52">
               <p>Diperiksa Oleh,</p>
-              <p className="font-semibold">Sekretaris Lingkungan</p>
+              <p className="font-semibold">Sekretaris</p>
               <div className="h-20" />
               <p className="font-bold underline uppercase">{settings.sekretaris}</p>
               <p className="text-[10px] text-slate-500">Perangkat Lingkungan</p>

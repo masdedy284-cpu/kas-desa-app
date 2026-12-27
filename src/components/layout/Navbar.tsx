@@ -9,6 +9,7 @@ import {
   RefreshCw,
   SlidersHorizontal,
   Coins,
+  HeartHandshake,
   CalendarCheck2,
   FileSpreadsheet,
   Users,
@@ -44,11 +45,12 @@ export function Navbar({ activeTab, setActiveTab, onOpenSettings }: NavbarProps)
 
   const navItems = [
     { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
-    { id: "iuran", label: "Rekap Iuran Bulanan", icon: Coins, highlight: true },
+    { id: "iuran", label: "Iuran Kas", icon: Coins, highlight: true },
+    { id: "iuran-sosial", label: "Dana Sosial", icon: HeartHandshake },
     { id: "kas", label: "Kas & Keuangan", icon: Building2 },
-    { id: "absensi", label: "Absensi Kegiatan", icon: CalendarCheck2 },
+    { id: "absensi", label: "Absensi", icon: CalendarCheck2 },
     { id: "warga", label: "Data Warga", icon: Users },
-    { id: "laporan", label: "Laporan & Ekspor", icon: FileSpreadsheet },
+    { id: "laporan", label: "Laporan", icon: FileSpreadsheet },
   ];
 
   return (
@@ -81,7 +83,7 @@ export function Navbar({ activeTab, setActiveTab, onOpenSettings }: NavbarProps)
                 <button
                   key={item.id}
                   onClick={() => setActiveTab(item.id)}
-                  className={`flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                  className={`flex items-center gap-1.5 whitespace-nowrap px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-all ${
                     isActive
                       ? "bg-white dark:bg-slate-700 text-emerald-600 dark:text-emerald-400 shadow-sm"
                       : "text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-white/50 dark:hover:bg-slate-700/50"
